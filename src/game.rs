@@ -14,7 +14,7 @@ use std::{
 use evdev::{EventSummary, KeyCode};
 use serde_json::Value;
 
-use crate::{engine::Cmd, library};
+use crate::{engine::Cmd, library, player};
 
 const API_PORT: u16 = 49123;
 
@@ -27,7 +27,7 @@ pub fn start(tx: Sender<Cmd>) {
     thread::spawn(move || watch_controllers(tx));
 }
 
-fn read_json(path: PathBuf) -> Option<Value> {
+pub fn read_json(path: PathBuf) -> Option<Value> {
     serde_json::from_str(&fs::read_to_string(path).ok()?).ok()
 }
 
@@ -101,7 +101,22 @@ fn game_is_running() -> bool {
 }
 
 fn watch_process(tx: Sender<Cmd>) {
-    while tx.send(Cmd::GameRunning(game_is_running())).is_ok() {
+    let mut was_running = false;
+    let mut checks = 0u32;
+    loop {
+        let running = game_is_running();
+        if tx.send(Cmd::GameRunning(running)).is_err() {
+            return;
+        }
+        // Ao abrir o app e o jogo, e de tempos em tempos enquanto se joga,
+        // porque o registro novo leva um pouco para ser escrito.
+        if checks == 0 || (running && (!was_running || checks % 10 == 0)) {
+            if let Some(name) = player::detect() {
+                let _ = tx.send(Cmd::DetectedName(name));
+            }
+        }
+        was_running = running;
+        checks = checks.wrapping_add(1);
         thread::sleep(Duration::from_secs(2));
     }
 }

@@ -176,7 +176,12 @@ impl App {
         });
         ui.horizontal(|ui| {
             ui.label("Seu nome no jogo:");
-            if ui.text_edit_singleline(&mut self.name).changed() {
+            let hint = match s.detected_name.as_str() {
+                "" => String::new(),
+                name => format!("{name} (encontrado automaticamente)"),
+            };
+            let field = egui::TextEdit::singleline(&mut self.name).hint_text(hint);
+            if ui.add(field).changed() {
                 self.send(Cmd::SetPlayerName(self.name.clone()));
             }
         });

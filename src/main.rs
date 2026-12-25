@@ -5,6 +5,7 @@ mod library;
 mod loudness;
 mod menu;
 mod overlay;
+mod player;
 mod theme;
 mod tray;
 mod ui;

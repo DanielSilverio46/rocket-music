@@ -33,6 +33,8 @@ pub enum Cmd {
     /// Resposta da medição de volume.
     Measured(PathBuf, Loudness),
     SetPlayerName(String),
+    /// Nome encontrado automaticamente; só vale com o campo vazio.
+    DetectedName(String),
     ToggleGoalSong(usize),
     TestGoal,
     // Vindos do jogo e do controle:
@@ -55,6 +57,7 @@ pub struct Snapshot {
     pub api_connected: bool,
     pub controller: bool,
     pub last_scorer: String,
+    pub detected_name: String,
     pub error: String,
     pub in_match: bool,
     /// Muda sempre que uma música começa ou volta a tocar.
@@ -63,6 +66,14 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
+    /// O nome digitado; com o campo vazio, o encontrado.
+    pub fn player_name(&self) -> &str {
+        match self.library.player_name.trim() {
+            "" => self.detected_name.trim(),
+            typed => typed,
+        }
+    }
+
     /// A música que está saindo nos alto-falantes.
     pub fn now_playing(&self) -> Option<PathBuf> {
         if self.goal_playing {
@@ -335,7 +346,7 @@ fn run(rx: mpsc::Receiver<Cmd>, shared: Shared, measure: mpsc::Sender<PathBuf>) 
             }
             Some(Cmd::Goal(scorer)) => {
                 s.last_scorer = scorer.clone();
-                let me = s.library.player_name.trim().to_lowercase();
+                let me = s.player_name().to_lowercase();
                 if !me.is_empty() && scorer.trim().to_lowercase() == me {
                     engine.play_goal(&mut s);
                 }
@@ -354,6 +365,7 @@ fn run(rx: mpsc::Receiver<Cmd>, shared: Shared, measure: mpsc::Sender<PathBuf>) 
                 s.library.volume = v;
                 save = true;
             }
+            Some(Cmd::DetectedName(name)) => s.detected_name = name,
             Some(Cmd::SetPlayerName(name)) => {
                 s.library.player_name = name;
                 save = true;
