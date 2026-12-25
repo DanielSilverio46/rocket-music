@@ -39,11 +39,15 @@ pub fn read_info(path: &Path) -> Info {
     }
 }
 
+/// A capa como aparece no cartão: quadrada, cortada pelo centro.
+pub fn square_cover(data: &[u8]) -> Option<image::RgbaImage> {
+    let image = image::load_from_memory(data).ok()?;
+    let filter = image::imageops::FilterType::Lanczos3;
+    Some(image.resize_to_fill(160, 160, filter).to_rgba8())
+}
+
 fn decode(data: &[u8]) -> Option<Pixmap> {
-    let image = image::load_from_memory(data)
-        .ok()?
-        .resize_to_fill(160, 160, image::imageops::FilterType::Lanczos3)
-        .to_rgba8();
+    let image = square_cover(data)?;
     let mut pixmap = Pixmap::new(160, 160)?;
     for (target, source) in pixmap.pixels_mut().iter_mut().zip(image.pixels()) {
         let [r, g, b, a] = source.0;

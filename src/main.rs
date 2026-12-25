@@ -1,13 +1,18 @@
+mod beat;
 mod card;
+mod download;
 mod engine;
 mod game;
 mod lettering;
 mod library;
 mod loudness;
 mod menu;
+mod metadata;
 mod overlay;
 mod player;
+mod spectrum;
 mod theme;
+mod tracks;
 mod tray;
 mod ui;
 mod widgets;
@@ -50,6 +55,7 @@ fn main() -> eframe::Result {
         return Ok(());
     };
 
+    theme::watch_motion(|on| widgets::MOTION.store(on, Ordering::Relaxed));
     let (tx, shared) = engine::start();
     game::start(tx.clone());
     overlay::start(shared.clone());
@@ -88,7 +94,7 @@ fn main() -> eframe::Result {
         viewport: egui::ViewportBuilder::default()
             .with_title("Rocket Music")
             .with_app_id("rocket-music")
-            .with_inner_size([900.0, 700.0])
+            .with_inner_size([980.0, 680.0])
             .with_min_inner_size([720.0, 540.0])
             .with_icon(Arc::new(icon)),
         ..Default::default()

@@ -12,6 +12,7 @@ use rand::seq::{IndexedRandom, SliceRandom};
 use rodio::{Decoder, DeviceSinkBuilder, Player, Source};
 
 use crate::{
+    beat::{Beat, Listen},
     library::{self, Library},
     loudness::{self, Loudness},
 };
@@ -25,6 +26,8 @@ const GOAL_DELAY: Duration = Duration::from_secs(3);
 
 pub enum Cmd {
     Add(Vec<PathBuf>),
+    /// Música que já está na pasta do app.
+    Added(PathBuf),
     Remove(usize),
     Play(usize),
     TogglePause,
@@ -66,6 +69,11 @@ pub struct Snapshot {
     pub paused: bool,
     /// Muda quando uma música começa ou volta a tocar, menos no gol.
     pub started: u64,
+    /// Onde está a música que sai nos alto-falantes, e a duração dela, se o arquivo disser.
+    pub position: Duration,
+    pub length: Option<Duration>,
+    /// A batida dessa música.
+    pub beat: Arc<Beat>,
     goal_song: Option<PathBuf>,
 }
 
@@ -100,15 +108,16 @@ pub fn start() -> (mpsc::Sender<Cmd>, Shared) {
     (tx, shared)
 }
 
-/// Coloca a música no player e devolve a duração dela, se o arquivo disser.
-fn append(player: &Player, path: &Path) -> Result<Option<Duration>, String> {
+/// Coloca a música no player e devolve a duração dela, se o arquivo disser, e a batida.
+fn append(player: &Player, path: &Path) -> Result<(Option<Duration>, Arc<Beat>), String> {
     let fail = |e: String| format!("Não consegui tocar {}: {e}", library::title(path));
     let file = File::open(path).map_err(|e| fail(e.to_string()))?;
     let source = Decoder::try_from(file).map_err(|e| fail(e.to_string()))?;
     let length = source.total_duration();
+    let (source, beat) = Listen::new(source);
     player.append(source);
     player.play();
-    Ok(length)
+    Ok((length, beat))
 }
 
 /// Fração do volume conforme o que falta para a música acabar.
@@ -124,6 +133,8 @@ struct Engine {
     goal: Player,
     music_length: Option<Duration>,
     goal_length: Option<Duration>,
+    music_beat: Arc<Beat>,
+    goal_beat: Arc<Beat>,
     /// Ordem de reprodução (índices da lista) e posição atual nela.
     order: Vec<usize>,
     pos: usize,
@@ -182,8 +193,8 @@ impl Engine {
         for _ in 0..self.order.len() {
             let index = self.order[self.pos];
             match append(&self.music, &s.library.songs[index]) {
-                Ok(length) => {
-                    self.music_length = length;
+                Ok((length, beat)) => {
+                    (self.music_length, self.music_beat) = (length, beat);
                     s.current = Some(index);
                     s.started += 1;
                     self.playing = true;
@@ -238,8 +249,8 @@ impl Engine {
         };
         self.goal.clear();
         match append(&self.goal, &path) {
-            Ok(length) => {
-                self.goal_length = length;
+            Ok((length, beat)) => {
+                (self.goal_length, self.goal_beat) = (length, beat);
                 self.goal_on = true;
                 self.goal_env = 0.0;
                 self.goal.set_volume(0.0);
@@ -264,6 +275,8 @@ fn run(rx: mpsc::Receiver<Cmd>, shared: Shared, measure: mpsc::Sender<PathBuf>) 
         goal: Player::connect_new(sink.mixer()),
         music_length: None,
         goal_length: None,
+        music_beat: Arc::default(),
+        goal_beat: Arc::default(),
         order: Vec::new(),
         pos: 0,
         playing: false,
@@ -302,6 +315,12 @@ fn run(rx: mpsc::Receiver<Cmd>, shared: Shared, measure: mpsc::Sender<PathBuf>) 
                         Err(e) => s.error = format!("Não consegui adicionar: {e}"),
                     }
                 }
+                engine.rebuild_order(&s);
+                save = true;
+            }
+            Some(Cmd::Added(song)) => {
+                let _ = measure.send(song.clone());
+                s.library.songs.push(song);
                 engine.rebuild_order(&s);
                 save = true;
             }
@@ -447,6 +466,12 @@ fn run(rx: mpsc::Receiver<Cmd>, shared: Shared, measure: mpsc::Sender<PathBuf>) 
 
         s.playing = engine.playing;
         s.goal_playing = goal_on;
+        (s.position, s.length) = match (goal_on, s.current) {
+            (true, _) => (engine.goal.get_pos(), engine.goal_length),
+            (false, Some(_)) => (engine.music.get_pos(), engine.music_length),
+            (false, None) => (Duration::ZERO, None),
+        };
+        s.beat = if goal_on { &engine.goal_beat } else { &engine.music_beat }.clone();
         if save && let Err(e) = s.library.save() {
             s.error = format!("Não consegui salvar: {e}");
         }

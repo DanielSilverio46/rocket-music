@@ -72,8 +72,7 @@ impl ksni::Tray for Tray {
             MenuItem::Separator,
             StandardItem {
                 label: "Fechar".into(),
-                // As preferências são salvas a cada mudança, então pode sair direto.
-                activate: Box::new(|_| std::process::exit(0)),
+                activate: Box::new(|tray: &mut Self| tray.window.quit()),
                 ..Default::default()
             }
             .into(),

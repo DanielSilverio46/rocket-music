@@ -5,6 +5,8 @@ use std::f32::consts::FRAC_PI_2;
 
 use eframe::egui::{Color32, Painter, Pos2, Shape, Stroke, Vec2, pos2, vec2};
 
+/// Inclinação de tudo o que é inclinado na janela: letras e placas.
+pub const SLANT: f32 = 0.18;
 /// Altura das maiúsculas na grade em que as letras foram desenhadas.
 const CAP: f32 = 10.0;
 const RADIUS: f32 = 1.7;
@@ -27,6 +29,10 @@ impl Style {
             weight,
             italic: false,
         }
+    }
+
+    pub const fn italic(self) -> Self {
+        Self { italic: true, ..self }
     }
 }
 
@@ -155,7 +161,7 @@ pub fn paint(painter: &Painter, left: Pos2, text: &str, style: Style, color: Col
                 let path = rounded(stroke)
                     .into_iter()
                     .map(|p| {
-                        let lean = if style.italic { (CAP / 2.0 - p.y) * 0.2 } else { 0.0 };
+                        let lean = if style.italic { (CAP / 2.0 - p.y) * SLANT } else { 0.0 };
                         left + vec2(x + shift + p.x + lean, p.y - CAP / 2.0) * scale
                     })
                     .collect();

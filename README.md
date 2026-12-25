@@ -7,9 +7,12 @@ Projeto pessoal, sem vínculo com a Psyonix nem com a Epic Games.
 ## O que ele faz
 
 - **Sua biblioteca:** adicione arquivos MP3 pelo botão ou arrastando para a janela.
+- **Download pelo link:** na página **Baixar**, cole o link de um vídeo. O áudio é baixado em MP3 com o yt-dlp, recebe título, artista, álbum e capa do MusicBrainz e entra na lista. Quando a música não é identificada com segurança, o app pede o nome e a imagem.
 - **Acompanha o jogo:** a música começa quando o Rocket League abre e pausa quando ele fecha.
 - **Música de gol:** marque uma ou mais músicas com a bolinha da lista. Quando o gol é seu, uma delas é sorteada, entra 3 segundos depois e sai no fim do replay.
 - **Pular pelo controle:** aperte o R3 nos menus ou, durante a partida, com o menu de pausa aberto. Durante a música de gol, o R3 pula só ela.
+- **Medidor de boost:** no canto da janela, gasta conforme a música toca e enche de novo na próxima; clique nele para tocar ou pausar. O fogo segue a batida dos graves da música. Durante a música de gol, a janela inteira fica laranja.
+- **Frequências ao fundo:** barras atrás da interface pulam com a música, do grave à esquerda ao agudo à direita.
 - **Aviso sobre o jogo:** um cartão com o título e a capa aparece no menu principal e, na partida, quando a música muda com o menu de pausa aberto.
 - **Volume igualado:** as músicas são medidas e niveladas, com a música de gol um pouco mais alta. A faixa baixa suavemente nos últimos 3 segundos.
 - **Bandeja do sistema:** fechar a janela só a esconde. Para encerrar, use "Fechar" no ícone da bandeja.
@@ -22,7 +25,8 @@ Projeto pessoal, sem vínculo com a Psyonix nem com a Epic Games.
 | Gols, replay e partida | Stats API do próprio jogo, em `127.0.0.1:49123` |
 | Botão R3 | Leitura do controle pelo `evdev` |
 | Menu principal ou de pausa | Comparação de trechos da imagem do jogo com `assets/menu.png` e `assets/pause.png` |
-| Seu nome no jogo | Registro do jogo, Heroic ou launcher da Epic (ou o campo da aba **Gol**) |
+| Dados e capa das músicas baixadas | MusicBrainz e Cover Art Archive, a partir do título, do canal e da duração do vídeo |
+| Seu nome no jogo | Registro do jogo, Heroic ou launcher da Epic (ou o campo da página **Gol**) |
 
 O app não altera os arquivos executáveis nem a memória do jogo. A única mudança que ele faz é na configuração da Stats API: em instalações pelo Heroic, se ela estiver desligada (`PacketSendRate=0`), o valor passa para `30` e uma cópia `.ini.bak` é guardada. Em outras instalações, faça esse ajuste à mão no arquivo `TAGame/Config/DefaultStatsAPI.ini`, na pasta do jogo.
 
@@ -69,8 +73,19 @@ Testes:
 cargo test
 ```
 
+## Download de músicas
+
+A página **Baixar** usa dois programas instalados no sistema. Se algum faltar, o app avisa e mostra os comandos:
+
+```bash
+sudo apt install pipx ffmpeg
+pipx install yt-dlp
+```
+
+O YouTube muda com frequência. Se os downloads pararem de funcionar, atualize com `pipx upgrade yt-dlp`. Baixe apenas o que você tem direito de usar.
+
 ## Fontes
 
-O nome no topo usa a Jost ExtraBold (`assets/jost-extrabold.ttf`), sob a [SIL Open Font License 1.1](assets/jost-OFL.txt). Os botões usam letras desenhadas em código (`src/lettering.rs`), e o restante usa a Noto Sans do sistema.
+O nome no topo usa a Jost ExtraBold (`assets/jost-extrabold.ttf`), sob a [SIL Open Font License 1.1](assets/jost-OFL.txt). O menu e os botões usam letras desenhadas em código (`src/lettering.rs`). O restante usa a Ubuntu do sistema ou, sem ela, a Noto Sans.
 
 O título no cartão sobre o jogo pode ser trocado colocando um arquivo `titulo.ttf` ou `titulo.otf` em `~/.local/share/rocket-music/fontes/`.
