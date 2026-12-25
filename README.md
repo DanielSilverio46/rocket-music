@@ -86,6 +86,17 @@ O YouTube muda com frequência. Se os downloads pararem de funcionar, atualize c
 
 ## Fontes
 
-O nome no topo usa a Jost ExtraBold (`assets/jost-extrabold.ttf`), sob a [SIL Open Font License 1.1](assets/jost-OFL.txt). O menu e os botões usam letras desenhadas em código (`src/lettering.rs`). O restante usa a Ubuntu do sistema ou, sem ela, a Noto Sans.
+O nome no topo usa a Jost ExtraBold (`assets/jost-extrabold.ttf`, peso 800, chamado de "Heavy" no [repositório da fonte](https://github.com/indestructible-type/Jost)), sob a [SIL Open Font License 1.1](assets/jost-OFL.txt). O menu e os botões usam letras desenhadas em código (`src/lettering.rs`). O restante usa a Ubuntu do sistema ou, sem ela, a Noto Sans.
 
 O título no cartão sobre o jogo pode ser trocado colocando um arquivo `titulo.ttf` ou `titulo.otf` em `~/.local/share/rocket-music/fontes/`.
+
+## Licença
+
+Copyright (C) 2026 daniel
+
+Este programa é software livre: você pode redistribuí-lo e modificá-lo sob os termos da GNU General Public License, versão 3 ou (a seu critério) qualquer versão posterior. Ele é distribuído sem nenhuma garantia. O texto completo está em [LICENSE](LICENSE).
+
+Ficam fora da GPL:
+
+- `assets/jost-extrabold.ttf`: Copyright 2020 The Jost Project Authors, sob a [SIL Open Font License 1.1](assets/jost-OFL.txt).
+- `assets/menu.png` e `assets/pause.png`: recortes da tela do Rocket League, que pertencem à Psyonix/Epic Games e são usados apenas para reconhecer os menus.
