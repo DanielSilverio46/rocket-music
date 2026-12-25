@@ -1,6 +1,7 @@
 mod card;
 mod engine;
 mod game;
+mod lettering;
 mod library;
 mod loudness;
 mod menu;
@@ -9,6 +10,7 @@ mod player;
 mod theme;
 mod tray;
 mod ui;
+mod widgets;
 
 use std::{
     io::{Read, Write},
@@ -86,8 +88,8 @@ fn main() -> eframe::Result {
         viewport: egui::ViewportBuilder::default()
             .with_title("Rocket Music")
             .with_app_id("rocket-music")
-            .with_inner_size([620.0, 640.0])
-            .with_min_inner_size([560.0, 480.0])
+            .with_inner_size([900.0, 700.0])
+            .with_min_inner_size([720.0, 540.0])
             .with_icon(Arc::new(icon)),
         ..Default::default()
     };

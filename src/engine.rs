@@ -20,6 +20,8 @@ use crate::{
 const FADE: f32 = 3.0;
 /// Passagem curta entre a música e a música de gol.
 const GOAL_FADE: f32 = 0.4;
+/// Depois do gol, a música que tocava continua por este tempo.
+const GOAL_DELAY: Duration = Duration::from_secs(3);
 
 pub enum Cmd {
     Add(Vec<PathBuf>),
@@ -60,7 +62,9 @@ pub struct Snapshot {
     pub detected_name: String,
     pub error: String,
     pub in_match: bool,
-    /// Muda sempre que uma música começa ou volta a tocar.
+    /// Menu de pausa aberto na partida (quem vê isso é o aviso sobre o jogo).
+    pub paused: bool,
+    /// Muda quando uma música começa ou volta a tocar, menos no gol.
     pub started: u64,
     goal_song: Option<PathBuf>,
 }
@@ -126,6 +130,8 @@ struct Engine {
     playing: bool,
     /// A música de gol está no ar (ainda não começou a sair).
     goal_on: bool,
+    /// Quando a música do último gol deve entrar.
+    goal_at: Option<Instant>,
     /// Posição do fade entre as duas, de 0 a 1.
     music_env: f32,
     goal_env: f32,
@@ -148,6 +154,7 @@ impl Engine {
     fn stop_goal(&mut self) {
         self.goal.clear();
         self.goal_on = false;
+        self.goal_at = None;
         self.goal_env = 0.0;
         self.music_env = 1.0;
     }
@@ -238,7 +245,6 @@ impl Engine {
                 self.goal.set_volume(0.0);
                 s.goal_song = Some(path);
                 s.goal_playing = true;
-                s.started += 1;
             }
             Err(e) => s.error = e,
         }
@@ -262,6 +268,7 @@ fn run(rx: mpsc::Receiver<Cmd>, shared: Shared, measure: mpsc::Sender<PathBuf>) 
         pos: 0,
         playing: false,
         goal_on: false,
+        goal_at: None,
         music_env: 1.0,
         goal_env: 0.0,
     };
@@ -336,10 +343,12 @@ fn run(rx: mpsc::Receiver<Cmd>, shared: Shared, measure: mpsc::Sender<PathBuf>) 
                 engine.stop_goal();
                 engine.next(&mut s);
             }
-            Some(Cmd::R3) if s.game_running => {
+            // Na partida, só com o menu de pausa aberto, como no jogo original.
+            Some(Cmd::R3) if s.game_running && (!s.in_match || s.paused) => {
                 // Durante a música de gol, R3 pula só ela e o álbum volta.
                 if engine.goal_on {
                     engine.goal_on = false;
+                    s.started += 1;
                 } else {
                     engine.next(&mut s);
                 }
@@ -348,7 +357,7 @@ fn run(rx: mpsc::Receiver<Cmd>, shared: Shared, measure: mpsc::Sender<PathBuf>) 
                 s.last_scorer = scorer.clone();
                 let me = s.player_name().to_lowercase();
                 if !me.is_empty() && scorer.trim().to_lowercase() == me {
-                    engine.play_goal(&mut s);
+                    engine.goal_at = Some(Instant::now() + GOAL_DELAY);
                 }
             }
             Some(Cmd::TestGoal) => engine.play_goal(&mut s),
@@ -370,7 +379,10 @@ fn run(rx: mpsc::Receiver<Cmd>, shared: Shared, measure: mpsc::Sender<PathBuf>) 
                 s.library.player_name = name;
                 save = true;
             }
-            Some(Cmd::GoalOver) => engine.goal_on = false,
+            Some(Cmd::GoalOver) => {
+                engine.goal_on = false;
+                engine.goal_at = None;
+            }
             Some(Cmd::SetNormalize(on)) => {
                 s.library.normalize = on;
                 save = true;
@@ -391,6 +403,11 @@ fn run(rx: mpsc::Receiver<Cmd>, shared: Shared, measure: mpsc::Sender<PathBuf>) 
             _ => {}
         }
 
+        if engine.goal_at.is_some_and(|at| Instant::now() >= at) {
+            engine.goal_at = None;
+            engine.play_goal(&mut s);
+        }
+
         // A música de gol terminou sozinha.
         if engine.goal.empty() {
             engine.goal_on = false;
@@ -409,9 +426,6 @@ fn run(rx: mpsc::Receiver<Cmd>, shared: Shared, measure: mpsc::Sender<PathBuf>) 
             engine.music.pause();
         } else if !goal_on && engine.playing && engine.music.is_paused() {
             engine.music.play();
-        }
-        if s.goal_playing && !goal_on && engine.playing {
-            s.started += 1;
         }
 
         // Música terminou: passa para a próxima.
@@ -442,6 +456,33 @@ fn run(rx: mpsc::Receiver<Cmd>, shared: Shared, measure: mpsc::Sender<PathBuf>) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Toca de verdade (volume da biblioteca de teste):
+    /// `XDG_DATA_HOME=... cargo test atraso_do_gol -- --ignored`
+    #[test]
+    #[ignore]
+    fn atraso_do_gol() {
+        let (tx, shared) = start();
+        let wait = |ms| thread::sleep(Duration::from_millis(ms));
+        let goal = || shared.lock().unwrap().goal_playing;
+        let score = || tx.send(Cmd::Goal("Teste".into())).unwrap();
+        tx.send(Cmd::DetectedName("Teste".into())).unwrap();
+        tx.send(Cmd::Play(0)).unwrap();
+        wait(500);
+        score();
+        wait(2700);
+        assert!(!goal(), "entrou antes dos 3 segundos");
+        wait(600);
+        assert!(goal(), "não entrou depois dos 3 segundos");
+        tx.send(Cmd::GoalOver).unwrap();
+        wait(800);
+        assert!(!goal(), "não saiu no fim do replay");
+        score();
+        wait(1000);
+        tx.send(Cmd::GoalOver).unwrap();
+        wait(2800);
+        assert!(!goal(), "entrou depois do replay já pulado");
+    }
 
     #[test]
     fn goal_fade_moves_in_small_steps_and_stops_at_the_target() {

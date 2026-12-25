@@ -1,5 +1,6 @@
 //! Mostra o cartão sobre a janela do Rocket League.
-//! Na partida ele aparece a cada música; fora dela, só no menu principal.
+//! Na partida ele só aparece ao trocar de música com o menu de pausa aberto;
+//! fora dela, só no menu principal.
 //! O jogo roda em XWayland (Proton), então uma janela X11 sem bordas e que
 //! ignora o mouse consegue ficar por cima dele mesmo numa sessão Wayland.
 
@@ -158,16 +159,25 @@ impl X {
         })
     }
 
-    /// O menu principal está na tela? `None` se não deu para capturar.
-    fn on_main_menu(&self, menu: &Menu, area: Area) -> Option<bool> {
-        let (x, y, width, height) = menu::region(area.width);
+    /// O menu principal (ou o de pausa, na partida) está na tela?
+    /// `None` se não deu para capturar.
+    fn on_menu(&self, menu: &Menu, area: Area, in_match: bool) -> Option<bool> {
+        let (x, y, width, height) = if in_match {
+            menu::pause_region(area.width)
+        } else {
+            menu::region(area.width)
+        };
         let image = self
             .conn
             .get_image(ImageFormat::Z_PIXMAP, area.window, x, y, width, height, !0)
             .ok()?
             .reply()
             .ok()?;
-        Some(menu.matches(&image.data, width, height))
+        Some(if in_match {
+            menu.paused(&image.data, width, height)
+        } else {
+            menu.matches(&image.data, width, height)
+        })
     }
 
     fn draw(
@@ -237,13 +247,14 @@ fn run(shared: &Shared) -> Result<(), Box<dyn Error>> {
     let mut seen = 0;
     let mut song: Option<PathBuf> = None;
     let mut image: Option<(Pixmap, f32)> = None;
-    // Menu principal reconhecido, e quantas capturas seguidas discordaram disso.
+    // Menu reconhecido (principal ou pausa), e capturas seguidas sem ele.
     let mut on_menu = false;
     let mut doubt = 0;
+    let mut was_in_match = false;
     let mut captured = Instant::now();
     let mut capture_failed = false;
     // Início do tempo de exibição, e da entrada e saída na tela.
-    let mut since = Instant::now();
+    let mut since: Option<Instant> = None;
     let mut entered: Option<Instant> = None;
     let mut leaving: Option<Instant> = None;
 
@@ -252,51 +263,75 @@ fn run(shared: &Shared) -> Result<(), Box<dyn Error>> {
             let s = shared.lock().unwrap();
             (s.now_playing(), s.started, s.playing, s.in_match)
         };
-        let area = if playing { x.game_area() } else { None };
+        let area = x.game_area();
+
+        if area.is_none() || in_match != was_in_match {
+            was_in_match = in_match;
+            on_menu = false;
+            doubt = 0;
+        }
+        let mut opened = false;
+        if let Some(area) = area
+            && captured.elapsed() >= Duration::from_millis(100)
+        {
+            captured = Instant::now();
+            let found = x.on_menu(&menu, area, in_match);
+            if found.is_none() && !std::mem::replace(&mut capture_failed, true) {
+                note(&mut log, "não consegui capturar a imagem do jogo");
+            }
+            let found = found.unwrap_or(false);
+            if found == on_menu {
+                doubt = 0;
+            } else {
+                doubt += 1;
+                // A pausa vale na primeira captura, porque o R3 vem logo depois.
+                // O resto espera duas, para não piscar nas transições.
+                if doubt == 2 || (found && in_match) {
+                    on_menu = found;
+                    doubt = 0;
+                    opened = on_menu;
+                    note(
+                        &mut log,
+                        match (on_menu, in_match) {
+                            (true, true) => "menu de pausa",
+                            (true, false) => "menu principal",
+                            _ => "saiu do menu",
+                        },
+                    );
+                }
+            }
+        }
+        shared.lock().unwrap().paused = on_menu && in_match;
+
         // Música nova, troca ou retomada: a animação começa de novo.
         let mut restart = false;
         if playing && started != seen {
             seen = started;
             song = now_playing;
             image = None;
+            // Durante o jogo (sem a pausa) a troca não é anunciada.
+            since = (!in_match || on_menu).then(Instant::now);
             restart = true;
         }
-
-        if in_match || area.is_none() {
-            on_menu = false;
-            doubt = 0;
-        } else if let Some(area) = area
-            && captured.elapsed() >= Duration::from_millis(150)
-        {
-            captured = Instant::now();
-            let found = x.on_main_menu(&menu, area);
-            if found.is_none() && !std::mem::replace(&mut capture_failed, true) {
-                note(&mut log, "não consegui capturar a imagem do jogo");
-            }
-            // Duas capturas iguais, para não piscar durante as transições.
-            if found.unwrap_or(false) == on_menu {
-                doubt = 0;
-            } else {
-                doubt += 1;
-                if doubt == 2 {
-                    on_menu = !on_menu;
-                    doubt = 0;
-                    restart |= on_menu;
-                    note(&mut log, if on_menu { "menu principal" } else { "saiu do menu" });
-                }
-            }
+        // Ao entrar no menu principal, mostra a música atual.
+        if opened && !in_match {
+            since = Some(Instant::now());
+            restart = true;
         }
-
         if restart {
-            since = Instant::now();
             entered = None;
         }
         let limit = if in_match { IN_MATCH } else { IN_MENU };
-        let wanted = (in_match || on_menu) && since.elapsed().as_secs_f32() < limit;
+        let wanted =
+            playing && on_menu && since.is_some_and(|t| t.elapsed().as_secs_f32() < limit);
+        // Fechou a pausa: o cartão não volta na próxima.
+        if in_match && !on_menu {
+            since = None;
+        }
 
         let mut wait = Duration::from_millis(50);
         match (area, &song) {
-            (Some(area), Some(path)) if wanted || entered.is_some() => {
+            (Some(area), Some(path)) if playing && (wanted || entered.is_some()) => {
                 let scale = area.width as f32 / 1920.0;
                 if image.as_ref().is_none_or(|(_, s)| *s != scale) {
                     image = card::render(&card::read_info(path), &fonts, scale).map(|p| (p, scale));

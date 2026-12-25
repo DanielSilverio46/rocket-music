@@ -1,4 +1,4 @@
-//! Janela: lista de músicas com visual azul e laranja.
+//! Janela do app, montada como um menu do Rocket League.
 
 use std::{
     path::{Path, PathBuf},
@@ -11,18 +11,15 @@ use std::{
     time::Duration,
 };
 
-use eframe::egui::{self, Color32, RichText};
+use eframe::egui::{self, Align2, Color32, FontData, FontFamily, Rect, Ui, pos2, vec2};
 
 use crate::{
     engine::{Cmd, Shared, Snapshot},
     library,
+    widgets::{self, RowAction},
 };
 
-const BACKGROUND: Color32 = Color32::from_rgb(8, 14, 32);
-const PANEL: Color32 = Color32::from_rgb(16, 28, 58);
-const BLUE: Color32 = Color32::from_rgb(20, 140, 255);
-const ORANGE: Color32 = Color32::from_rgb(255, 140, 20);
-const MUTED: Color32 = Color32::from_rgb(130, 150, 190);
+const TABS: [&str; 4] = ["MÚSICAS", "GOL", "ÁUDIO", "CONEXÃO"];
 
 /// Permite que a bandeja mostre a janela escondida.
 #[derive(Clone, Default)]
@@ -48,43 +45,79 @@ pub struct App {
     shared: Shared,
     window: Window,
     name: String,
+    tab: usize,
+    /// Posição pedida ao arrastar a barra de rolagem.
+    scroll_to: Option<f32>,
 }
 
-fn theme(ctx: &egui::Context) {
-    ctx.set_theme(egui::Theme::Dark);
-    ctx.all_styles_mut(|style| {
-        let v = &mut style.visuals;
-        v.panel_fill = BACKGROUND;
-        v.extreme_bg_color = PANEL;
-        v.selection.bg_fill = BLUE;
-        v.selection.stroke.color = Color32::WHITE;
-        v.widgets.inactive.weak_bg_fill = PANEL;
-        v.widgets.inactive.bg_fill = PANEL;
-        v.widgets.hovered.weak_bg_fill = BLUE;
-        v.widgets.active.weak_bg_fill = ORANGE;
-        style.spacing.item_spacing = egui::vec2(8.0, 8.0);
-        style.spacing.button_padding = egui::vec2(12.0, 6.0);
-    });
+/// Jost ExtraBold para o nome no topo, e a sans serif do sistema no resto, com
+/// japonês, chinês e coreano para os nomes das músicas. Sem os arquivos do
+/// sistema, ficam as fontes do egui.
+fn fonts(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+    let mut read = |name: &str, path: &str| {
+        let data = std::fs::read(Path::new("/usr/share/fonts").join(path)).ok()?;
+        fonts.font_data.insert(name.into(), Arc::new(FontData::from_owned(data)));
+        Some(name.to_owned())
+    };
+    let regular = read("texto", "truetype/noto/NotoSans-Regular.ttf");
+    let bold = read(widgets::BOLD, "truetype/noto/NotoSans-Bold.ttf");
+    let asian = read("asiatica", "opentype/noto/NotoSansCJK-Regular.ttc");
+    let jost = include_bytes!("../assets/jost-extrabold.ttf");
+    let data = Arc::new(FontData::from_static(jost));
+    fonts.font_data.insert(widgets::TITLE.into(), data);
+
+    let order = fonts.families.entry(FontFamily::Proportional).or_default();
+    if let Some(name) = regular {
+        order.insert(0, name);
+    }
+    order.extend(asian);
+    let mut heavy = order.clone();
+    if let Some(name) = bold {
+        heavy.insert(0, name);
+    }
+    let mut title = heavy.clone();
+    title.insert(0, widgets::TITLE.into());
+    fonts.families.insert(FontFamily::Name(widgets::BOLD.into()), heavy);
+    fonts.families.insert(FontFamily::Name(widgets::TITLE.into()), title);
+    ctx.set_fonts(fonts);
 }
 
-fn pick(multiple: bool, done: impl FnOnce(Vec<PathBuf>) + Send + 'static) {
+fn pick(done: impl FnOnce(Vec<PathBuf>) + Send + 'static) {
     // Em outra thread para não travar a janela enquanto o seletor está aberto.
     thread::spawn(move || {
         let dialog = rfd::FileDialog::new().add_filter("Músicas MP3", &["mp3", "MP3"]);
-        let files = if multiple {
-            dialog.pick_files()
-        } else {
-            dialog.pick_file().map(|f| vec![f])
-        };
-        if let Some(files) = files {
+        if let Some(files) = dialog.pick_files() {
             done(files);
         }
     });
 }
 
-fn status(ui: &mut egui::Ui, on: bool, text: &str) {
-    let color = if on { BLUE } else { MUTED };
-    ui.label(RichText::new(format!("● {text}")).color(color).small());
+/// Linha de opção: nome à direita da coluna da esquerda, controle à direita dela.
+fn option_row(ui: &mut Ui, label: &str, control: impl FnOnce(&mut Ui)) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), egui::Sense::hover());
+    let split = rect.left() + rect.width() * 0.46;
+    let at = pos2(split - 10.0, rect.center().y);
+    let max = split - rect.left() - 20.0;
+    widgets::text(ui.painter(), at, Align2::RIGHT_CENTER, label, 17.0, widgets::LABEL, max);
+    let area = Rect::from_min_max(pos2(split + 10.0, rect.top()), rect.max);
+    let layout = egui::Layout::left_to_right(egui::Align::Center);
+    // A linha já foi reservada: o controle não empurra as próximas.
+    let builder = egui::UiBuilder::new().max_rect(area).layout(layout).id_salt(label);
+    control(&mut ui.new_child(builder));
+}
+
+fn value(ui: &mut Ui, text: &str) {
+    let area = ui.max_rect();
+    let at = area.left_center();
+    let color = Color32::WHITE;
+    widgets::text(ui.painter(), at, Align2::LEFT_CENTER, text, 17.0, color, area.width());
+}
+
+fn section(ui: &mut Ui, text: &str) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), egui::Sense::hover());
+    let (at, color) = (rect.center(), widgets::BLUE_TEXT);
+    widgets::caps(ui.painter(), at, Align2::CENTER_CENTER, text, 15.5, color);
 }
 
 impl App {
@@ -94,7 +127,8 @@ impl App {
         shared: Shared,
         window: Window,
     ) -> Self {
-        theme(&cc.egui_ctx);
+        cc.egui_ctx.set_theme(egui::Theme::Dark);
+        fonts(&cc.egui_ctx);
         let _ = window.ctx.set(cc.egui_ctx.clone());
         let name = shared.lock().unwrap().library.player_name.clone();
         Self {
@@ -102,6 +136,8 @@ impl App {
             shared,
             window,
             name,
+            tab: 0,
+            scroll_to: None,
         }
     }
 
@@ -109,144 +145,164 @@ impl App {
         let _ = self.tx.send(cmd);
     }
 
-    fn header(&self, ui: &mut egui::Ui, s: &Snapshot) {
+    fn songs(&mut self, ui: &mut Ui, s: &Snapshot) {
+        let count = match s.library.songs.len() {
+            1 => "1 MÚSICA".to_owned(),
+            n => format!("{n} MÚSICAS"),
+        };
         ui.horizontal(|ui| {
-            let title = |t: &str, c| RichText::new(t).size(28.0).strong().italics().color(c);
-            ui.label(title("ROCKET", BLUE));
-            ui.label(title("MUSIC", ORANGE));
+            let (rect, _) = ui.allocate_exact_size(vec2(160.0, 38.0), egui::Sense::hover());
+            let at = rect.left_center() + vec2(6.0, 0.0);
+            let align = Align2::LEFT_CENTER;
+            widgets::caps(ui.painter(), at, align, &count, 17.0, widgets::BLUE_TEXT);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_space(6.0);
+                if widgets::button(ui, "ADICIONAR MP3", 0.0).clicked() {
+                    let tx = self.tx.clone();
+                    pick(move |files| {
+                        let _ = tx.send(Cmd::Add(files));
+                    });
+                }
+            });
         });
-        ui.horizontal(|ui| {
-            status(ui, s.game_running, "Jogo");
-            status(ui, s.api_connected, "Stats API");
-            status(ui, s.controller, "Controle");
-        });
-        if !s.error.is_empty() {
-            ui.colored_label(ORANGE, &s.error);
+        ui.add_space(6.0);
+        let area = ui.available_rect_before_wrap();
+        if s.library.songs.is_empty() {
+            let text = "Arraste seus arquivos MP3 para esta janela.";
+            let (at, max) = (area.center(), area.width());
+            let color = widgets::LABEL;
+            widgets::text(ui.painter(), at, Align2::CENTER_CENTER, text, 18.0, color, max);
+            return;
         }
+
+        let list = Rect::from_min_max(area.min, pos2(area.right() - 28.0, area.bottom()));
+        let bar = Rect::from_min_max(pos2(area.right() - 20.0, area.top() + 3.0), area.max);
+        let bar = bar.with_max_x(bar.left() + 16.0).with_max_y(area.bottom() - 3.0);
+        let output = ui
+            .scope_builder(egui::UiBuilder::new().max_rect(list), |ui| {
+                ui.spacing_mut().item_spacing.y = 6.0;
+                let hidden = egui::scroll_area::ScrollBarVisibility::AlwaysHidden;
+                let mut scroll = egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .scroll_bar_visibility(hidden);
+                if let Some(offset) = self.scroll_to.take() {
+                    scroll = scroll.vertical_scroll_offset(offset);
+                }
+                scroll.show(ui, |ui| {
+                    ui.add_space(3.0);
+                    for (i, path) in s.library.songs.iter().enumerate() {
+                        let goal = s.library.goal_songs.contains(path);
+                        let current = s.current == Some(i);
+                        match widgets::song_row(ui, &library::title(path), current, goal) {
+                            Some(RowAction::Play) => self.send(Cmd::Play(i)),
+                            Some(RowAction::ToggleGoal) => self.send(Cmd::ToggleGoalSong(i)),
+                            Some(RowAction::Remove) => self.send(Cmd::Remove(i)),
+                            None => {}
+                        }
+                    }
+                    ui.add_space(3.0);
+                })
+            })
+            .inner;
+        let (offset, content) = (output.state.clamped_offset().y, output.content_size.y);
+        self.scroll_to = widgets::scroll_bar(ui, bar, offset, content);
     }
 
-    fn controls(&mut self, ui: &mut egui::Ui, s: &Snapshot) {
-        let now = match s.current {
-            _ if s.goal_playing => "GOL!".to_owned(),
-            Some(i) => s.library.songs.get(i).map(|p| library::title(p)).unwrap_or_default(),
-            None => "Nada tocando".to_owned(),
+    fn goal(&mut self, ui: &mut Ui, s: &Snapshot) {
+        ui.add_space(8.0);
+        section(ui, "MÚSICA DE GOL");
+        let count = match s.library.goal_songs.len() {
+            0 => "Nenhuma: acenda a bolinha na lista".to_owned(),
+            1 => "1 música".to_owned(),
+            n => format!("{n} músicas, sorteadas a cada gol"),
         };
-        ui.label(RichText::new(now).color(ORANGE).strong());
-        ui.horizontal(|ui| {
-            let play = if s.playing { "Pausar" } else { "Tocar" };
-            if ui.button(play).clicked() {
-                self.send(Cmd::TogglePause);
-            }
-            if ui.button("Pular").clicked() {
-                self.send(Cmd::Next);
-            }
-            let mut shuffle = s.library.shuffle;
-            if ui.checkbox(&mut shuffle, "Ordem aleatória").changed() {
-                self.send(Cmd::SetShuffle(shuffle));
-            }
-            let mut normalize = s.library.normalize;
-            if ui.checkbox(&mut normalize, "Normalizar volume").changed() {
-                self.send(Cmd::SetNormalize(normalize));
-            }
-            let mut volume = s.library.volume;
-            if ui
-                .add(egui::Slider::new(&mut volume, 0.0..=1.0).show_value(false).text("Volume"))
-                .changed()
-            {
-                self.send(Cmd::SetVolume(volume));
-            }
-        });
-
-        ui.separator();
-        ui.label(RichText::new("MÚSICA DE GOL").color(BLUE).strong());
-        ui.horizontal(|ui| match s.library.goal_songs.len() {
-            0 => {
-                ui.colored_label(MUTED, "Marque a bolinha à direita de uma música da lista.");
-            }
-            n => {
-                if ui.button("Testar").clicked() {
-                    self.send(Cmd::TestGoal);
-                }
-                ui.label(if n == 1 {
-                    "1 música marcada".to_owned()
-                } else {
-                    format!("{n} músicas marcadas, sorteadas a cada gol")
-                });
-            }
-        });
-        ui.horizontal(|ui| {
-            ui.label("Seu nome no jogo:");
+        option_row(ui, "MÚSICAS MARCADAS", |ui| value(ui, &count));
+        option_row(ui, "SEU NOME NO JOGO", |ui| {
             let hint = match s.detected_name.as_str() {
                 "" => String::new(),
-                name => format!("{name} (encontrado automaticamente)"),
+                name => format!("{name} (automático)"),
             };
-            let field = egui::TextEdit::singleline(&mut self.name).hint_text(hint);
-            if ui.add(field).changed() {
+            let width = ui.available_width().min(320.0);
+            if widgets::field(ui, &mut self.name, &hint, width).changed() {
                 self.send(Cmd::SetPlayerName(self.name.clone()));
             }
         });
-        if !s.last_scorer.is_empty() {
-            ui.colored_label(MUTED, format!("Último gol: {}", s.last_scorer));
+        let last = match s.last_scorer.as_str() {
+            "" => "Nenhum ainda",
+            name => name,
+        };
+        option_row(ui, "ÚLTIMO GOL", |ui| value(ui, last));
+        ui.add_space(14.0);
+        ui.vertical_centered(|ui| {
+            if widgets::text_button(ui, "TESTAR MÚSICA DE GOL", 340.0).clicked() {
+                self.send(Cmd::TestGoal);
+            }
+        });
+    }
+
+    fn audio(&self, ui: &mut Ui, s: &Snapshot) {
+        ui.add_space(12.0);
+        option_row(ui, "VOLUME DAS MÚSICAS", |ui| {
+            let mut volume = s.library.volume;
+            if widgets::slider(ui, &mut volume, "Volume").changed() {
+                self.send(Cmd::SetVolume(volume));
+            }
+        });
+        option_row(ui, "ORDEM DAS MÚSICAS", |ui| {
+            let selected = usize::from(!s.library.shuffle);
+            let options = ["Aleatória", "Sequencial"];
+            if let Some(i) = widgets::dropdown(ui, &options, selected, "Ordem") {
+                self.send(Cmd::SetShuffle(i == 0));
+            }
+        });
+        option_row(ui, "NORMALIZAR VOLUME", |ui| {
+            let on = s.library.normalize;
+            if widgets::checkbox(ui, on, "Normalizar volume").clicked() {
+                self.send(Cmd::SetNormalize(!on));
+            }
+        });
+    }
+
+    fn connection(&self, ui: &mut Ui, s: &Snapshot) {
+        ui.add_space(12.0);
+        for (label, on) in [
+            ("ROCKET LEAGUE ABERTO", s.game_running),
+            ("STATS API CONECTADA", s.api_connected),
+            ("CONTROLE ENCONTRADO", s.controller),
+        ] {
+            option_row(ui, label, |ui| widgets::indicator(ui, on));
         }
     }
 
-    fn songs(&self, ui: &mut egui::Ui, s: &Snapshot) {
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("SUAS MÚSICAS").color(BLUE).strong());
-            if ui.button("Adicionar MP3…").clicked() {
-                let tx = self.tx.clone();
-                pick(true, move |files| {
-                    let _ = tx.send(Cmd::Add(files));
-                });
-            }
-        });
-        if s.library.songs.is_empty() {
-            ui.colored_label(MUTED, "Arraste seus arquivos MP3 para esta janela.");
+    /// Botões de baixo e, à direita, o que está tocando.
+    fn footer(&self, ui: &mut Ui, s: &Snapshot) {
+        ui.spacing_mut().item_spacing.x = 14.0;
+        let play = if s.playing { "PAUSAR" } else { "TOCAR" };
+        if widgets::button(ui, play, 112.0).clicked() {
+            self.send(Cmd::TogglePause);
         }
-        egui::ScrollArea::vertical()
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                for (i, path) in s.library.songs.iter().enumerate() {
-                    self.song_row(ui, s, i, path);
-                }
-            });
+        if widgets::button(ui, "PULAR", 112.0).clicked() {
+            self.send(Cmd::Next);
+        }
+        let area = ui.available_rect_before_wrap();
+        let at = area.right_center();
+        let max = area.width() - 20.0;
+        let align = Align2::RIGHT_CENTER;
+        if !s.error.is_empty() {
+            widgets::text(ui.painter(), at, align, &s.error, 15.0, widgets::GOLD, max);
+            return;
+        }
+        let (label, title) = match s.now_playing() {
+            Some(path) if s.goal_playing => ("MÚSICA DE GOL", library::title(&path)),
+            Some(path) if s.playing => ("TOCANDO AGORA", library::title(&path)),
+            Some(path) => ("EM PAUSA", library::title(&path)),
+            None => ("", "Nada tocando".to_owned()),
+        };
+        let label_at = pos2(at.x, at.y - 11.0);
+        widgets::caps(ui.painter(), label_at, align, label, 12.0, widgets::BLUE_TEXT);
+        let at = at + vec2(0.0, 8.0);
+        widgets::text(ui.painter(), at, align, &title, 17.0, Color32::WHITE, max);
     }
-
-    /// Nome à esquerda e a bolinha de gol na extremidade direita da faixa.
-    fn song_row(&self, ui: &mut egui::Ui, s: &Snapshot, i: usize, path: &Path) {
-        let size = egui::vec2(ui.available_width(), 28.0);
-        let right_to_left = egui::Layout::right_to_left(egui::Align::Center);
-        ui.allocate_ui_with_layout(size, right_to_left, |ui| {
-            ui.add_space(12.0);
-            if goal_dot(ui, s.library.goal_songs.iter().any(|p| p == path)) {
-                self.send(Cmd::ToggleGoalSong(i));
-            }
-            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                if ui.small_button("✖").on_hover_text("Tirar da lista").clicked() {
-                    self.send(Cmd::Remove(i));
-                }
-                let current = s.current == Some(i);
-                let name = egui::Button::selectable(current, library::title(path)).truncate();
-                if ui.add(name).clicked() {
-                    self.send(Cmd::Play(i));
-                }
-            });
-        });
-    }
-}
-
-/// Bolinha que acende quando a música está marcada para o gol.
-fn goal_dot(ui: &mut egui::Ui, on: bool) -> bool {
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(22.0, 22.0), egui::Sense::click());
-    let painter = ui.painter();
-    if on {
-        painter.circle_filled(rect.center(), 11.0, ORANGE.gamma_multiply(0.3));
-        painter.circle_filled(rect.center(), 7.0, ORANGE);
-    } else {
-        let color = if response.hovered() { ORANGE } else { MUTED };
-        painter.circle_stroke(rect.center(), 7.0, egui::Stroke::new(1.5, color));
-    }
-    response.on_hover_text("Tocar no gol").clicked()
 }
 
 impl eframe::App for App {
@@ -272,13 +328,37 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        let snapshot = self.shared.lock().unwrap().clone();
-        egui::CentralPanel::default().show(ui, |ui| {
-            self.header(ui, &snapshot);
-            ui.separator();
-            self.controls(ui, &snapshot);
-            ui.separator();
-            self.songs(ui, &snapshot);
+        let s = self.shared.lock().unwrap().clone();
+        let all = ui.max_rect();
+        widgets::backdrop(ui.painter(), all, "ROCKET MUSIC");
+
+        let inner = all.shrink2(vec2(14.0, 0.0));
+        let panel = Rect::from_min_max(
+            pos2(inner.left(), all.top() + 120.0),
+            pos2(inner.right(), all.bottom() - 76.0),
+        );
+        widgets::panel(ui.painter(), panel);
+        let row = Rect::from_min_size(
+            pos2(inner.left(), all.top() + 78.0),
+            vec2(inner.width(), widgets::BUTTON_HEIGHT),
+        );
+        self.tab = widgets::tabs(ui, row, &TABS, self.tab);
+
+        let content = panel.shrink2(vec2(18.0, 16.0)).with_min_y(panel.top() + 22.0);
+        let page = egui::UiBuilder::new().max_rect(content).id_salt(self.tab);
+        ui.scope_builder(page, |ui| match self.tab {
+            0 => self.songs(ui, &s),
+            1 => self.goal(ui, &s),
+            2 => self.audio(ui, &s),
+            _ => self.connection(ui, &s),
         });
+
+        let bottom = Rect::from_min_max(
+            pos2(inner.left() + 12.0, panel.bottom() + 14.0),
+            pos2(inner.right() - 6.0, all.bottom() - 14.0),
+        );
+        let layout = egui::Layout::left_to_right(egui::Align::Center);
+        let page = egui::UiBuilder::new().max_rect(bottom).layout(layout);
+        ui.scope_builder(page, |ui| self.footer(ui, &s));
     }
 }
