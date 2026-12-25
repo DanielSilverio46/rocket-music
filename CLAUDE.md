@@ -1,0 +1,1 @@
+- Trate `Cargo.lock` como arquivo gerado: atualize-o com `cargo` em vez de editá-lo à mão.
