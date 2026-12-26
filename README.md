@@ -24,7 +24,7 @@ Projeto pessoal, sem vínculo com a Psyonix nem com a Epic Games.
 | Se o jogo está aberto | Lista de processos do sistema (`/proc`) |
 | Gols, replay e partida | Stats API do próprio jogo, em `127.0.0.1:49123` |
 | Botão R3 | Leitura do controle pelo `evdev` |
-| Menu principal ou de pausa | Comparação de trechos da imagem do jogo com `assets/menu.png` e `assets/pause.png` |
+| Menu principal ou de pausa | Formato, espaçamento e cores das placas e dos botões na imagem do jogo, sem ler as palavras |
 | Dados e capa das músicas baixadas | MusicBrainz e Cover Art Archive, a partir do título, do canal e da duração do vídeo |
 | Seu nome no jogo | Registro do jogo, Heroic ou launcher da Epic (ou o campo da página **Gol**) |
 
@@ -49,7 +49,7 @@ O app depende de recursos do Linux (`/proc`, `evdev`, X11 e sockets Unix) e foi 
 
 Limitações:
 
-- O reconhecimento dos menus usa imagens do jogo **em português**, recortadas em 1920x1080. Em outro idioma o cartão não aparece e o R3 não pula faixas durante a partida.
+- O reconhecimento dos menus não depende do idioma do jogo, mas usa medidas de telas em 16:9. Se uma atualização mudar o desenho dos menus, o cartão deixa de aparecer e o R3 não pula faixas durante a partida.
 - O ícone da bandeja precisa de suporte a StatusNotifier. No GNOME, isso exige a extensão AppIndicator.
 - Para o R3 funcionar, o seu usuário precisa ter permissão de leitura do controle em `/dev/input`.
 
@@ -99,4 +99,3 @@ Este programa é software livre: você pode redistribuí-lo e modificá-lo sob o
 Ficam fora da GPL:
 
 - `assets/jost-extrabold.ttf`: Copyright 2020 The Jost Project Authors, sob a [SIL Open Font License 1.1](assets/jost-OFL.txt).
-- `assets/menu.png` e `assets/pause.png`: recortes da tela do Rocket League, que pertencem à Psyonix/Epic Games e são usados apenas para reconhecer os menus.

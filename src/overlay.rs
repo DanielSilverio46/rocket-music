@@ -27,7 +27,7 @@ use crate::{
     card::{self, Fonts},
     engine::Shared,
     library,
-    menu::{self, Menu},
+    menu,
 };
 
 /// Medidas tiradas do vídeo do jogo (0,25 s, deslizando 37 px da direita).
@@ -161,7 +161,7 @@ impl X {
 
     /// O menu principal (ou o de pausa, na partida) está na tela?
     /// `None` se não deu para capturar.
-    fn on_menu(&self, menu: &Menu, area: Area, in_match: bool) -> Option<bool> {
+    fn on_menu(&self, area: Area, in_match: bool) -> Option<bool> {
         let (x, y, width, height) = if in_match {
             menu::pause_region(area.width)
         } else {
@@ -174,9 +174,9 @@ impl X {
             .reply()
             .ok()?;
         Some(if in_match {
-            menu.paused(&image.data, width, height)
+            menu::is_paused(&image.data, width, height)
         } else {
-            menu.matches(&image.data, width, height)
+            menu::is_main(&image.data, width, height)
         })
     }
 
@@ -240,7 +240,6 @@ fn note(log: &mut Option<File>, text: &str) {
 fn run(shared: &Shared) -> Result<(), Box<dyn Error>> {
     let x = X::open()?;
     let fonts = Fonts::load().ok_or("fontes do sistema não encontradas")?;
-    let menu = Menu::load().ok_or("imagem do menu inválida")?;
     let _ = std::fs::create_dir_all(library::data_dir());
     let mut log = File::create(library::data_dir().join("tela.log")).ok();
 
@@ -275,7 +274,7 @@ fn run(shared: &Shared) -> Result<(), Box<dyn Error>> {
             && captured.elapsed() >= Duration::from_millis(100)
         {
             captured = Instant::now();
-            let found = x.on_menu(&menu, area, in_match);
+            let found = x.on_menu(area, in_match);
             if found.is_none() && !std::mem::replace(&mut capture_failed, true) {
                 note(&mut log, "não consegui capturar a imagem do jogo");
             }
