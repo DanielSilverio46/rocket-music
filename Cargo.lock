@@ -3324,6 +3324,8 @@ dependencies = [
  "rodio",
  "serde",
  "serde_json",
+ "symphonia-codec-vorbis",
+ "symphonia-core",
  "tiny-skia 0.12.0",
  "unicode-normalization",
  "ureq",

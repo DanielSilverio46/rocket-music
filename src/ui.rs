@@ -23,7 +23,7 @@ use crate::{
     engine::{Cmd, Shared, Snapshot},
     metadata,
     spectrum::Spectrum,
-    tracks::{self, Tracks},
+    tracks::{self, Track, Tracks},
     widgets::{self, Boost, Item, RowAction, Tone},
 };
 
@@ -319,6 +319,18 @@ impl App {
         let _ = self.tx.send(cmd);
     }
 
+    /// Os dados das músicas do jogo já vêm com elas; os outros são lidos do arquivo.
+    fn track(&mut self, s: &Snapshot, path: &Path) -> Arc<Track> {
+        match s.game_song(path) {
+            Some(song) => Arc::new(Track {
+                title: song.title.clone(),
+                artist: song.artist.clone(),
+                cover: None,
+            }),
+            None => self.tracks.get(path),
+        }
+    }
+
     fn turn_to(&mut self, page: usize) {
         if page != self.page {
             self.page = page;
@@ -335,7 +347,7 @@ impl App {
 
     fn songs(&mut self, ui: &mut Ui, s: &Snapshot) {
         let area = ui.available_rect_before_wrap();
-        if s.library.songs.is_empty() {
+        if s.library.songs.is_empty() && s.game_songs().is_empty() {
             message(ui, "Sua lista está vazia.", Color32::WHITE);
             let text = "Arraste arquivos MP3 para esta janela ou baixe uma música pelo link.";
             message(ui, text, widgets::LABEL);
@@ -376,13 +388,32 @@ impl App {
                             artist: &track.artist,
                             cover: track.cover.as_ref(),
                             current: sounding.as_ref() == Some(path),
-                            goal: s.library.goal_songs.contains(path),
+                            goal: Some(s.library.goal_songs.contains(path)),
                         };
                         match widgets::song_row(ui, &row) {
-                            Some(RowAction::Play) => self.send(Cmd::Play(i)),
+                            Some(RowAction::Play) => self.send(Cmd::Play(path.clone())),
                             Some(RowAction::ToggleGoal) => self.send(Cmd::ToggleGoalSong(i)),
                             Some(RowAction::Remove) => self.send(Cmd::Remove(i)),
                             None => {}
+                        }
+                    }
+                    if s.game_songs().is_empty() {
+                        return;
+                    }
+                    if !s.library.songs.is_empty() {
+                        ui.add_space(10.0);
+                    }
+                    widgets::heading(ui, "DO ROCKET LEAGUE");
+                    for song in s.game_songs() {
+                        let row = widgets::Row {
+                            title: &song.title,
+                            artist: &song.artist,
+                            cover: None,
+                            current: sounding.as_ref() == Some(&song.path),
+                            goal: None,
+                        };
+                        if widgets::song_row(ui, &row).is_some() {
+                            self.send(Cmd::Play(song.path.clone()));
                         }
                     }
                 })
@@ -585,6 +616,18 @@ impl App {
                 self.send(Cmd::SetShuffle(i == 0));
             }
         });
+        let hint = match (s.found.is_empty(), s.library.shuffle) {
+            (true, _) => "Não encontrei a pasta do jogo",
+            (_, true) if !s.library.songs.is_empty() => "Entram só na ordem sequencial",
+            _ if s.library.songs.is_empty() => "Tocam enquanto a sua lista está vazia",
+            _ => "Tocam depois da sua última música",
+        };
+        option_row(ui, "Músicas do Rocket League", hint, |ui| {
+            let on = s.library.game_songs;
+            if widgets::checkbox(ui, on, "Músicas do Rocket League").clicked() {
+                self.send(Cmd::SetGameSongs(!on));
+            }
+        });
         option_row(ui, "Normalizar volume", "Iguala a altura das músicas", |ui| {
             let on = s.library.normalize;
             if widgets::checkbox(ui, on, "Normalizar volume").clicked() {
@@ -614,6 +657,7 @@ impl App {
     /// O menu, com a situação de cada página.
     fn items(&self, s: &Snapshot) -> [Item; 4] {
         let songs = match s.library.songs.len() {
+            0 if !s.game_songs().is_empty() => "SÓ AS DO JOGO".to_owned(),
             0 => "LISTA VAZIA".to_owned(),
             n => format!("{n} NA LISTA"),
         };
@@ -656,7 +700,7 @@ impl App {
         let y = bar.center().y;
 
         let path = s.now_playing();
-        let track = path.as_ref().map(|path| self.tracks.get(path));
+        let track = path.as_ref().map(|path| self.track(s, path));
         let side = bar.height() - 16.0;
         let art = Rect::from_min_size(
             pos2(all.left() + widgets::MARGIN - 4.0, bar.top() + 8.0),
@@ -672,7 +716,7 @@ impl App {
         let (title, below, color) = match &track {
             Some(t) if s.goal_playing => (t.title.as_str(), "Música de gol", widgets::ORANGE),
             Some(t) => (t.title.as_str(), t.artist.as_str(), widgets::LABEL),
-            None if s.library.songs.is_empty() => ("Nada tocando", "", widgets::LABEL),
+            None if s.library.songs.is_empty() && s.game_songs().is_empty() => ("Nada tocando", "", widgets::LABEL),
             None => ("Nada tocando", "Clique no medidor", widgets::LABEL),
         };
         let align = Align2::LEFT_CENTER;

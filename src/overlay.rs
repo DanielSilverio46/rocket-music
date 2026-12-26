@@ -333,7 +333,12 @@ fn run(shared: &Shared) -> Result<(), Box<dyn Error>> {
             (Some(area), Some(path)) if playing && (wanted || entered.is_some()) => {
                 let scale = area.width as f32 / 1920.0;
                 if image.as_ref().is_none_or(|(_, s)| *s != scale) {
-                    image = card::render(&card::read_info(path), &fonts, scale).map(|p| (p, scale));
+                    let title = shared.lock().unwrap().game_song(path).map(|g| g.title.clone());
+                    let info = match title {
+                        Some(title) => card::Info { title, cover: None },
+                        None => card::read_info(path),
+                    };
+                    image = card::render(&info, &fonts, scale).map(|p| (p, scale));
                 }
                 if let Some((card, _)) = &image {
                     if wanted {

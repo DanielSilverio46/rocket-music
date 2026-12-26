@@ -1,11 +1,12 @@
 //! Normalização de volume: mede o volume percebido (LUFS, EBU R128) de cada
 //! música e ajusta só na reprodução, sem alterar os arquivos.
 
-use std::{fs::File, path::Path, path::PathBuf, sync::mpsc, thread};
+use std::{path::Path, path::PathBuf, sync::mpsc, thread};
 
 use ebur128::{EbuR128, Mode};
-use rodio::{Decoder, Source};
 use serde::{Deserialize, Serialize};
+
+use crate::library;
 
 /// Volume alvo das músicas e da música de gol (LUFS).
 pub const MUSIC_TARGET: f64 = -16.0;
@@ -14,6 +15,8 @@ pub const GOAL_TARGET: f64 = -13.0;
 const CEILING: f64 = -1.0;
 /// Músicas muito baixas sobem no máximo isto (dB).
 const MAX_BOOST: f64 = 12.0;
+/// O volume típico das músicas do jogo, enquanto a medida de uma não chega.
+pub const TYPICAL: Loudness = Loudness { lufs: -9.0, peak: 1.0 };
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug)]
 pub struct Loudness {
@@ -36,7 +39,7 @@ pub fn gain(loudness: Loudness, target: f64) -> f32 {
 }
 
 fn measure(path: &Path) -> Option<Loudness> {
-    let mut source = Decoder::try_from(File::open(path).ok()?).ok()?;
+    let mut source = library::open(path).ok()?;
     let channels = u32::from(source.channels().get());
     let rate = source.sample_rate().get();
     let mut meter = EbuR128::new(channels, rate, Mode::I | Mode::TRUE_PEAK).ok()?;

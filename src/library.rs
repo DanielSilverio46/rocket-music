@@ -1,10 +1,11 @@
 //! Lista de músicas e preferências, salvas em ~/.local/share/rocket-music.
 
-use std::{collections::HashMap, fs, io, path::Path, path::PathBuf};
+use std::{collections::HashMap, fs, fs::File, io, path::Path, path::PathBuf};
 
+use rodio::{Decoder, Source};
 use serde::{Deserialize, Serialize};
 
-use crate::loudness::Loudness;
+use crate::{loudness::Loudness, wem::Wem};
 
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(default)]
@@ -20,6 +21,8 @@ pub struct Library {
     pub volume: f32,
     /// Igualar o volume das músicas.
     pub normalize: bool,
+    /// Tocar também as músicas do Rocket League.
+    pub game_songs: bool,
     /// Volume medido de cada música.
     pub loudness: HashMap<PathBuf, Loudness>,
 }
@@ -34,6 +37,7 @@ impl Default for Library {
             shuffle: true,
             volume: 0.7,
             normalize: true,
+            game_songs: true,
             loudness: HashMap::new(),
         }
     }
@@ -49,6 +53,15 @@ pub fn title(path: &Path) -> String {
     path.file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default()
+}
+
+/// Abre uma música para tocar ou medir: MP3 ou as do jogo.
+pub fn open(path: &Path) -> Result<Box<dyn Source + Send>, String> {
+    if path.extension().is_some_and(|e| e == "wem") {
+        return Ok(Box::new(Wem::open(path)?));
+    }
+    let file = File::open(path).map_err(|e| e.to_string())?;
+    Ok(Box::new(Decoder::try_from(file).map_err(|e| e.to_string())?))
 }
 
 pub fn is_mp3(path: &Path) -> bool {

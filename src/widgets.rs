@@ -686,7 +686,8 @@ pub struct Row<'a> {
     pub artist: &'a str,
     pub cover: Option<&'a TextureHandle>,
     pub current: bool,
-    pub goal: bool,
+    /// Se toca no gol. As músicas do jogo não têm: nem gol, nem lixeira.
+    pub goal: Option<bool>,
 }
 
 /// Faixa da lista: capa, nome e artista, lixeira e a bolinha de gol na ponta direita.
@@ -699,13 +700,16 @@ pub fn song_row(ui: &mut Ui, song: &Row) -> Option<RowAction> {
     }
     let dot = Rect::from_center_size(rect.right_center() - vec2(28.0, 0.0), Vec2::splat(34.0));
     let bin = Rect::from_center_size(dot.center() - vec2(44.0, 0.0), Vec2::splat(34.0));
-    let on_dot = ui.interact(dot, row.id.with("gol"), Sense::click());
-    let on_bin = ui.interact(bin, row.id.with("tirar"), Sense::click());
-    on_dot.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, song.goal, "Tocar no gol"));
-    name(&on_bin, Role::Button, "Tirar da lista");
+    let own = song.goal.map(|goal| {
+        let on_dot = ui.interact(dot, row.id.with("gol"), Sense::click());
+        let on_bin = ui.interact(bin, row.id.with("tirar"), Sense::click());
+        on_dot.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, goal, "Tocar no gol"));
+        name(&on_bin, Role::Button, "Tirar da lista");
+        (goal, on_dot, on_bin)
+    });
 
     let over = |r: &Response| r.hovered() || r.has_focus();
-    let hover = over(&row) || over(&on_dot) || over(&on_bin);
+    let hover = over(&row) || own.as_ref().is_some_and(|(_, dot, bin)| over(dot) || over(bin));
     let hover = ui.ctx().animate_bool_with_time(row.id, hover, secs(0.1));
     let painter = ui.painter();
     if song.current {
@@ -724,7 +728,8 @@ pub fn song_row(ui: &mut Ui, song: &Row) -> Option<RowAction> {
     cover(painter, art, song.cover, true);
 
     let left = art.right() + 12.0;
-    let max = bin.left() - left - 8.0;
+    let end = if own.is_some() { bin.left() - 8.0 } else { rect.right() - 24.0 };
+    let max = end - left;
     let (name_color, artist_color) = if song.current {
         (rgb(255, 236, 190), rgb(255, 190, 120))
     } else {
@@ -736,10 +741,13 @@ pub fn song_row(ui: &mut Ui, song: &Row) -> Option<RowAction> {
     text(painter, pos2(left, title_y), align, song.title, 16.0, name_color, max);
     text(painter, pos2(left, y + 11.0), align, song.artist, 12.5, artist_color, max);
 
+    let Some((goal, on_dot, on_bin)) = own else {
+        return row.clicked().then_some(RowAction::Play);
+    };
     // A lixeira só aparece quando a faixa está em foco.
     let ink = if over(&on_bin) { rgb(255, 120, 110) } else { Color32::WHITE };
     trash(painter, bin.center(), ink.gamma_multiply(hover));
-    goal_dot(ui, dot.center(), song.goal, over(&on_dot), row.id);
+    goal_dot(ui, dot.center(), goal, over(&on_dot), row.id);
 
     if on_dot.on_hover_text("Tocar no gol").clicked() {
         Some(RowAction::ToggleGoal)
@@ -991,7 +999,7 @@ mod tests {
     }
 
     fn row(title: &str) -> Row<'_> {
-        Row { title, artist: "", cover: None, current: false, goal: false }
+        Row { title, artist: "", cover: None, current: false, goal: Some(false) }
     }
 
     #[test]

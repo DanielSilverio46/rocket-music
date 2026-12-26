@@ -31,16 +31,25 @@ pub fn read_json(path: PathBuf) -> Option<Value> {
     serde_json::from_str(&fs::read_to_string(path).ok()?).ok()
 }
 
+/// Pastas onde o jogo pode estar instalado: Heroic e a padrão da Steam.
+pub fn install_dirs() -> Vec<PathBuf> {
+    let steam = dirs::data_dir().map(|d| d.join("Steam/steamapps/common/rocketleague"));
+    heroic_dir().into_iter().chain(steam).collect()
+}
+
+fn heroic_dir() -> Option<PathBuf> {
+    let file = dirs::config_dir()?.join("heroic/legendaryConfig/legendary/installed.json");
+    // "Sugar" é o nome interno do Rocket League na Epic.
+    read_json(file)?["Sugar"]["install_path"].as_str().map(PathBuf::from)
+}
+
 /// Arquivos de configuração da Stats API numa instalação do Heroic.
 fn stats_api_files() -> Vec<PathBuf> {
     let Some(heroic) = dirs::config_dir().map(|d| d.join("heroic")) else {
         return Vec::new();
     };
-    // "Sugar" é o nome interno do Rocket League na Epic.
     let mut files = Vec::new();
-    if let Some(dir) = read_json(heroic.join("legendaryConfig/legendary/installed.json"))
-        .and_then(|v| v["Sugar"]["install_path"].as_str().map(PathBuf::from))
-    {
+    if let Some(dir) = heroic_dir() {
         files.push(dir.join("TAGame/Config/DefaultStatsAPI.ini"));
     }
     if let Some(prefix) = read_json(heroic.join("GamesConfig/Sugar.json"))

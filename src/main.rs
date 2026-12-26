@@ -3,6 +3,7 @@ mod card;
 mod download;
 mod engine;
 mod game;
+mod game_songs;
 mod lettering;
 mod library;
 mod loudness;
@@ -15,6 +16,7 @@ mod theme;
 mod tracks;
 mod tray;
 mod ui;
+mod wem;
 mod widgets;
 
 use std::{
