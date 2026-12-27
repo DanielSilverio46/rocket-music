@@ -1,3 +1,4 @@
+mod albums;
 mod beat;
 mod card;
 mod download;

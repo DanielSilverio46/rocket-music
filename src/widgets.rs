@@ -7,7 +7,7 @@ use std::{
 };
 
 use eframe::egui::{
-    self, Align2, Color32, FontFamily, FontId, Id, Mesh, Painter, Pos2, Rect, Response, Role, Sense,
+    self, Align2, Color32, FontFamily, FontId, Id, LayerId, Mesh, Order, Painter, Pos2, Rect, Response, Role, Sense,
     Shape, Stroke, StrokeKind, TextureHandle, TextureId, Ui, Vec2, WidgetInfo, emath::easing,
     epaint::Vertex, pos2, text::LayoutJob, text::TextWrapping, vec2,
 };
@@ -53,6 +53,8 @@ pub fn secs(time: f32) -> f32 {
 type Stops<'a> = &'a [(f32, Color32)];
 const BLUE_FACE: Stops = &[(0.0, rgb(24, 66, 104)), (0.5, rgb(27, 76, 118)), (1.0, rgb(40, 112, 170))];
 const EMBER_FACE: Stops = &[(0.0, rgb(110, 44, 10)), (0.5, rgb(150, 62, 12)), (1.0, rgb(214, 98, 20))];
+/// A brasa no alto da batida, no álbum que está tocando.
+const LIT_EMBER: Stops = &[(0.0, rgb(164, 66, 12)), (0.5, rgb(214, 92, 14)), (1.0, rgb(255, 150, 40))];
 const LIT: Stops = &[(0.0, rgb(176, 232, 253)), (0.45, rgb(203, 243, 255)), (1.0, rgb(254, 255, 255))];
 /// Campo azul que desce até a brasa, como na tela de torneios do jogo.
 const FIELD: Stops = &[
@@ -186,6 +188,41 @@ fn haze(painter: &Painter, center: Pos2, radius: Vec2, color: Color32) {
         let edge = center + Vec2::angled(TAU * i as f32 / SIDES as f32) * radius;
         mesh.colored_vertex(edge, Color32::TRANSPARENT);
         mesh.add_triangle(0, i + 1, (i + 1) % SIDES + 1);
+    }
+    painter.add(mesh);
+}
+
+/// Luz que sai das bordas de uma placa e some a `spread` de distância; soma ao que
+/// está atrás e não cobre a própria placa.
+fn aura(painter: &Painter, rect: Rect, spread: f32, color: Color32) {
+    /// Partes de cada canto arredondado.
+    const TURNS: u32 = 8;
+    let [r, g, b, _] = color.to_array();
+    let light = Color32::from_rgba_premultiplied(r, g, b, 0);
+    let corners = slab(rect);
+    // Para fora do lado que sai do canto `i`; os cantos vêm no sentido horário.
+    let normal = |i: usize| {
+        let side = corners[(i + 1) % 4] - corners[i % 4];
+        vec2(side.y, -side.x).normalized()
+    };
+    let mut mesh = Mesh::default();
+    for (i, &corner) in corners.iter().enumerate() {
+        let from = normal(i + 3).angle();
+        let turn = (normal(i).angle() - from).rem_euclid(TAU);
+        for step in 0..=TURNS {
+            let out = Vec2::angled(from + turn * step as f32 / TURNS as f32);
+            mesh.colored_vertex(corner, light);
+            mesh.colored_vertex(corner + out * spread * 0.4, light.gamma_multiply(0.4));
+            mesh.colored_vertex(corner + out * spread, Color32::TRANSPARENT);
+        }
+    }
+    let spokes = mesh.vertices.len() as u32 / 3;
+    for i in 0..spokes {
+        let (a, b) = (i * 3, (i + 1) % spokes * 3);
+        for ring in 0..2 {
+            mesh.add_triangle(a + ring, a + ring + 1, b + ring);
+            mesh.add_triangle(a + ring + 1, b + ring + 1, b + ring);
+        }
     }
     painter.add(mesh);
 }
@@ -690,16 +727,189 @@ pub struct Row<'a> {
     pub goal: Option<bool>,
 }
 
+pub struct Album<'a> {
+    pub name: &'a str,
+    pub cover: Option<&'a TextureHandle>,
+    /// A música que toca é deste álbum.
+    pub current: bool,
+    pub open: bool,
+    /// Sem som, a caixa não solta luz.
+    pub playing: bool,
+    pub pulse: Level,
+}
+
+pub enum AlbumAction {
+    Toggle,
+    /// Posição da música dentro do álbum.
+    Song(usize, RowAction),
+}
+
+const ALBUM_HEIGHT: f32 = 60.0;
+const ROW_HEIGHT: f32 = 50.0;
+/// Linha de música na placa do álbum aberto, e o espaço entre elas.
+const TRACK_HEIGHT: f32 = 34.0;
+const TRACK_GAP: f32 = 2.0;
+/// Margem de dentro da placa.
+const PAD: f32 = 8.0;
+/// Quanto cada música fechada aparece embaixo da anterior.
+const PEEK: f32 = 7.0;
+/// A força de cada uma que aparece; da quarta em diante, somem.
+const FADE: [f32; 3] = [0.8, 0.5, 0.22];
+
+/// Caixa do álbum com as músicas dele. Fechada, elas ficam empilhadas atrás;
+/// aberta, mostra embaixo uma placa com a capa grande e a lista ao lado.
+pub fn album_box(ui: &mut Ui, key: &str, album: &Album, songs: &[Row]) -> Option<AlbumAction> {
+    let id = ui.scope_id().with(("album", key));
+    let t = ui.ctx().animate_bool_with_time(id, album.open, secs(0.24));
+    let t = easing::cubic_in_out(t);
+    let width = ui.available_width();
+    let side = (width * 0.26).clamp(90.0, 150.0);
+
+    let stacked = PEEK * songs.len().min(FADE.len()) as f32;
+    let listed = (TRACK_HEIGHT + TRACK_GAP) * songs.len() as f32 - TRACK_GAP;
+    let panel_height = listed.max(side) + 2.0 * PAD;
+    let height = ALBUM_HEIGHT + stacked + (panel_height - stacked) * t;
+    let (all, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    let head = Rect::from_min_size(all.min, vec2(width, ALBUM_HEIGHT));
+
+    let painter = ui.painter().clone();
+    if t > 0.0 {
+        // A placa desce junto com as músicas, até onde acaba a borda de baixo da caixa.
+        let panel = Rect::from_min_max(
+            head.left_bottom(),
+            pos2(head.right() - lean(head), all.bottom()),
+        );
+        let mut painter = painter.with_clip_rect(panel.intersect(painter.clip_rect()));
+        painter.multiply_opacity(t);
+        painter.rect_filled(panel, 0, INK.gamma_multiply(0.72));
+        let art = Rect::from_min_size(panel.min + Vec2::splat(PAD), Vec2::splat(side));
+        cover(&painter, art, album.cover, true);
+    }
+
+    let mut action = None;
+    // Cada música só aparece abaixo da anterior: é o que as esconde umas atrás das outras.
+    let mut above = head.bottom();
+    for (i, song) in songs.iter().enumerate() {
+        let shown = FADE.get(i).copied().unwrap_or(0.0);
+        let opacity = shown + (1.0 - shown) * t;
+        let step = (i + 1).min(FADE.len()) as f32;
+        let closed = Rect::from_min_max(
+            pos2(all.left() + 7.0 * step, head.bottom() - ROW_HEIGHT + PEEK * step),
+            pos2(all.right() - 5.0 * step, head.bottom() + PEEK * step),
+        );
+        let top = head.bottom() + PAD + (TRACK_HEIGHT + TRACK_GAP) * i as f32;
+        let open = Rect::from_min_max(
+            pos2(all.left() + side + 2.0 * PAD, top),
+            pos2(head.right() - lean(head) - PAD, top + TRACK_HEIGHT),
+        );
+        let rect = closed.lerp_towards(&open, t);
+        let from = above;
+        above = above.max(rect.bottom());
+        if opacity <= 0.0 || rect.bottom() <= from {
+            continue;
+        }
+        let clip = ui.clip_rect().intersect(Rect::everything_below(from));
+        let builder = egui::UiBuilder::new().max_rect(rect).id_salt((key, i));
+        let mut place = ui.new_child(builder);
+        place.set_clip_rect(clip);
+        place.multiply_opacity(opacity);
+        // No meio do movimento as músicas não respondem.
+        if let Some(clicked) = row_ui(&mut place, song, rect.height(), true)
+            && t >= 1.0
+        {
+            action = Some(AlbumAction::Song(i, clicked));
+        }
+        if t < 1.0 {
+            // O contorno separa as que estão empilhadas.
+            let edge = Color32::WHITE.gamma_multiply(opacity * (1.0 - t));
+            let painter = painter.with_clip_rect(clip);
+            painter.add(Shape::closed_line(slab(rect), Stroke::new(1.3, edge)));
+        }
+    }
+
+    // Fechado, a pilha inteira abre o álbum. Fica por cima das músicas escondidas.
+    let hit = head.with_max_y(head.bottom() + stacked * (1.0 - t));
+    let response = ui.interact(hit, id.with("caixa"), Sense::click());
+    let state = if album.open { "aberto" } else { "fechado" };
+    name(&response, Role::Button, &format!("Álbum {}, {state}", album.name));
+    album_head(ui, head, album, songs.len(), focus_glow(ui, &response), t);
+    if response.clicked() {
+        action = Some(AlbumAction::Toggle);
+    }
+    action
+}
+
+fn album_head(ui: &Ui, rect: Rect, album: &Album, count: usize, hover: f32, open: f32) {
+    let painter = ui.painter();
+    if album.current {
+        let Level { kick, energy } = album.pulse;
+        let beat = (0.7 * kick + 0.3 * energy).clamp(0.0, 1.0);
+        let id = ui.scope_id().with(("brilho", album.name));
+        let on = ui.ctx().animate_bool_with_time(id, album.playing, secs(0.2));
+        // A mesma luz em volta do medidor de boost, crescendo na batida.
+        let spread = 16.0 + 14.0 * kick + 6.0 * energy;
+        if on > 0.0 && ui.is_rect_visible(rect) {
+            // Numa camada acima, para as faixas vizinhas não cobrirem a luz.
+            let layer = LayerId::new(Order::Middle, id);
+            let mut above = ui.ctx().layer_painter(layer);
+            above.set_clip_rect(ui.clip_rect().expand(spread));
+            above.multiply_opacity(ui.opacity());
+            let color = rgb(200, 84, 10).gamma_multiply(on * (0.5 + 0.5 * kick));
+            aura(&above, rect, spread, color);
+        }
+        gradient(painter, rect.shrink(0.5), lean(rect), EMBER_FACE, LIT_EMBER, beat);
+        let center = pos2(rect.right() - rect.width() * 0.25, rect.center().y);
+        let size = vec2(rect.width() * 0.22, rect.height() * 0.48);
+        haze(painter, center, size, rgb(170, 70, 8).gamma_multiply(beat));
+        let edge = ORANGE.lerp_to_gamma(GOLD, beat);
+        painter.add(Shape::closed_line(slab(rect), Stroke::new(1.2 + 1.4 * beat, edge)));
+    } else {
+        // Opaca o bastante para as músicas passarem por trás.
+        ink_plate(painter, rect, 0.72);
+        if hover > 0.0 {
+            let mut painter = painter.clone();
+            painter.multiply_opacity(hover);
+            plate(&painter, rect, BLUE_FACE, 0.0);
+        }
+    }
+    let art = Rect::from_center_size(pos2(rect.left() + 41.0, rect.center().y), vec2(58.0, 50.0));
+    cover(painter, art, album.cover, true);
+
+    let left = art.right() + 12.0;
+    let arrow = pos2(rect.right() - 36.0, rect.center().y);
+    let max = arrow.x - 20.0 - left;
+    let (name_color, count_color) = if album.current {
+        (rgb(255, 236, 190), rgb(255, 205, 150))
+    } else {
+        (Color32::WHITE, LABEL)
+    };
+    let y = rect.center().y;
+    let align = Align2::LEFT_CENTER;
+    text(painter, pos2(left, y - 10.0), align, album.name, 17.0, name_color, max);
+    let count = format!("Álbum, {count} músicas");
+    text(painter, pos2(left, y + 12.0), align, &count, 12.5, count_color, max);
+    // A seta aponta para o lado fechada e para baixo aberta.
+    let turn = open * std::f32::consts::FRAC_PI_2;
+    let points = [vec2(-3.0, -6.0), vec2(3.0, 0.0), vec2(-3.0, 6.0)];
+    let turned = points.map(|p| arrow + egui::emath::Rot2::from_angle(turn) * p);
+    painter.add(Shape::line(turned.to_vec(), Stroke::new(2.0, name_color)));
+}
+
 /// Faixa da lista: capa, nome e artista, lixeira e a bolinha de gol na ponta direita.
 pub fn song_row(ui: &mut Ui, song: &Row) -> Option<RowAction> {
-    let size = vec2(ui.available_width(), 50.0);
+    row_ui(ui, song, ROW_HEIGHT, false)
+}
+
+/// A faixa; a de dentro do álbum é `compact`: sem capa, numa linha só.
+fn row_ui(ui: &mut Ui, song: &Row, height: f32, compact: bool) -> Option<RowAction> {
+    let size = vec2(ui.available_width(), height);
     let (rect, row) = ui.allocate_exact_size(size, Sense::click());
     row.widget_info(|| WidgetInfo::selected(Role::Button, true, song.current, song.title));
     if !ui.is_rect_visible(rect) {
         return None;
     }
-    let dot = Rect::from_center_size(rect.right_center() - vec2(28.0, 0.0), Vec2::splat(34.0));
-    let bin = Rect::from_center_size(dot.center() - vec2(44.0, 0.0), Vec2::splat(34.0));
+    let dot = Rect::from_center_size(rect.right_center() - vec2(28.0, 0.0), Vec2::splat(height.min(34.0)));
+    let bin = Rect::from_center_size(dot.center() - vec2(44.0, 0.0), Vec2::splat(height.min(34.0)));
     let own = song.goal.map(|goal| {
         let on_dot = ui.interact(dot, row.id.with("gol"), Sense::click());
         let on_bin = ui.interact(bin, row.id.with("tirar"), Sense::click());
@@ -724,10 +934,13 @@ pub fn song_row(ui: &mut Ui, song: &Row) -> Option<RowAction> {
             plate(&painter, rect, BLUE_FACE, 0.0);
         }
     }
-    let art = Rect::from_center_size(pos2(rect.left() + 34.0, rect.center().y), vec2(48.0, 40.0));
-    cover(painter, art, song.cover, true);
-
-    let left = art.right() + 12.0;
+    let left = if compact {
+        rect.left() + lean(rect) + 8.0
+    } else {
+        let art = Rect::from_center_size(pos2(rect.left() + 34.0, rect.center().y), vec2(48.0, 40.0));
+        cover(painter, art, song.cover, true);
+        art.right() + 12.0
+    };
     let end = if own.is_some() { bin.left() - 8.0 } else { rect.right() - 24.0 };
     let max = end - left;
     let (name_color, artist_color) = if song.current {
@@ -738,8 +951,15 @@ pub fn song_row(ui: &mut Ui, song: &Row) -> Option<RowAction> {
     let y = rect.center().y;
     let title_y = if song.artist.is_empty() { y } else { y - 9.0 };
     let align = Align2::LEFT_CENTER;
-    text(painter, pos2(left, title_y), align, song.title, 16.0, name_color, max);
-    text(painter, pos2(left, y + 11.0), align, song.artist, 12.5, artist_color, max);
+    if compact {
+        // O artista à direita; o título fica com o que sobrar.
+        let artist = text(painter, pos2(end, y), Align2::RIGHT_CENTER, song.artist, 12.0, artist_color, max * 0.36);
+        let max = artist.left() - 10.0 - left;
+        text(painter, pos2(left, y), align, song.title, 14.0, name_color, max);
+    } else {
+        text(painter, pos2(left, title_y), align, song.title, 16.0, name_color, max);
+        text(painter, pos2(left, y + 11.0), align, song.artist, 12.5, artist_color, max);
+    }
 
     let Some((goal, on_dot, on_bin)) = own else {
         return row.clicked().then_some(RowAction::Play);
@@ -981,7 +1201,7 @@ mod tests {
             events,
             ..Default::default()
         };
-        let _ = ctx.run_ui(input, |ui| draw(ui));
+        ctx.run_ui(input, |ui| draw(ui)).textures_delta.clear();
     }
 
     fn click(ctx: &egui::Context, at: Pos2, mut draw: impl FnMut(&mut Ui)) {
@@ -1035,6 +1255,24 @@ mod tests {
                 None => {}
             });
             assert_eq!(got, expected);
+        }
+    }
+
+    #[test]
+    fn a_closed_album_opens_by_the_stack_and_an_open_one_plays_its_songs() {
+        let songs = [row("a"), row("b")];
+        for (open, y, expected) in [(false, 30.0, "abrir"), (false, 70.0, "abrir"), (true, 30.0, "abrir"), (true, 85.0, "tocar 0"), (true, 121.0, "tocar 1")] {
+            let (ctx, mut got) = (egui::Context::default(), String::new());
+            let album = Album { name: "x", cover: None, current: true, open, playing: true, pulse: Level::default() };
+            click(&ctx, pos2(400.0, y), |ui| {
+                ui.spacing_mut().item_spacing.y = 5.0;
+                match album_box(ui, "x", &album, &songs) {
+                    Some(AlbumAction::Toggle) => got = "abrir".into(),
+                    Some(AlbumAction::Song(i, RowAction::Play)) => got = format!("tocar {i}"),
+                    _ => {}
+                }
+            });
+            assert_eq!(got, expected, "aberto: {open}, y: {y}");
         }
     }
 

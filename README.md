@@ -7,6 +7,7 @@ Projeto pessoal, sem vínculo com a Psyonix nem com a Epic Games.
 ## O que ele faz
 
 - **Sua biblioteca:** adicione arquivos MP3 pelo botão ou arrastando para a janela.
+- **Álbuns:** duas ou mais músicas do mesmo álbum são agrupadas sozinhas numa caixa no alto da lista, que abre e fecha com um clique e pulsa com a batida quando a música que toca é dela.
 - **Download pelo link:** na página **Baixar**, cole o link de um vídeo. O áudio é baixado em MP3 com o yt-dlp, recebe título, artista, álbum e capa do MusicBrainz e entra na lista. Quando a música não é identificada com segurança, o app pede o nome e a imagem.
 - **Músicas do Rocket League:** a lista mostra também as músicas do jogo, lidas direto da pasta dele, sem copiar nem converter. Elas não podem ser apagadas nem marcadas para o gol. Na ordem sequencial, tocam depois da sua última música; na aleatória, só entram se a sua lista estiver vazia, mas dá para escolher uma pelo clique. Para tirá-las, desligue a opção em **Ajustes**.
 - **Ordem aleatória:** cada música descansa depois de tocar. A metade da lista que tocou por último fica fora do sorteio e, entre as outras, quem espera há mais tempo tem mais chance. O histórico fica salvo, então fechar o app não faz as mesmas voltarem.

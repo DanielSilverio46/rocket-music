@@ -2,6 +2,7 @@
 //! conteúdo à direita e, embaixo, o que está tocando com o medidor de boost.
 
 use std::{
+    collections::HashSet,
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, OnceLock,
@@ -17,6 +18,7 @@ use eframe::egui::{
 };
 
 use crate::{
+    albums::{self, Entry},
     beat::Level,
     card,
     download::{self, Downloads, Pending, Stage},
@@ -79,6 +81,8 @@ pub struct App {
     name: String,
     page: usize,
     tracks: Tracks,
+    /// Álbuns abertos na lista.
+    open: HashSet<String>,
     /// Primeiro quadro, para a entrada do menu.
     opened: Option<Instant>,
     /// Última troca de página e começo da última música de gol.
@@ -307,6 +311,7 @@ impl App {
             name,
             page: SONGS,
             tracks: Tracks::new(&cc.egui_ctx),
+            open: HashSet::new(),
             opened: None,
             turned: None,
             scored: None,
@@ -325,6 +330,7 @@ impl App {
             Some(song) => Arc::new(Track {
                 title: song.title.clone(),
                 artist: song.artist.clone(),
+                album: albums::Tagged::default(),
                 cover: None,
             }),
             None => self.tracks.get(path),
@@ -381,22 +387,7 @@ impl App {
                     scroll = scroll.vertical_scroll_offset(offset);
                 }
                 scroll.show(ui, |ui| {
-                    for (i, path) in s.library.songs.iter().enumerate() {
-                        let track = self.tracks.get(path);
-                        let row = widgets::Row {
-                            title: &track.title,
-                            artist: &track.artist,
-                            cover: track.cover.as_ref(),
-                            current: sounding.as_ref() == Some(path),
-                            goal: Some(s.library.goal_songs.contains(path)),
-                        };
-                        match widgets::song_row(ui, &row) {
-                            Some(RowAction::Play) => self.send(Cmd::Play(path.clone())),
-                            Some(RowAction::ToggleGoal) => self.send(Cmd::ToggleGoalSong(i)),
-                            Some(RowAction::Remove) => self.send(Cmd::Remove(i)),
-                            None => {}
-                        }
-                    }
+                    self.library_songs(ui, s, sounding.as_deref());
                     if s.game_songs().is_empty() {
                         return;
                     }
@@ -421,6 +412,55 @@ impl App {
             .inner;
         let (offset, content) = (output.state.clamped_offset().y, output.content_size.y);
         self.scroll_to = widgets::scroll_bar(ui, bar, offset, content);
+    }
+
+    /// As músicas da lista, com as de um mesmo álbum dentro da caixa dele.
+    fn library_songs(&mut self, ui: &mut Ui, s: &Snapshot, sounding: Option<&Path>) {
+        let songs = &s.library.songs;
+        let tracks: Vec<_> = songs.iter().map(|path| self.tracks.get(path)).collect();
+        let row = |i: usize| widgets::Row {
+            title: &tracks[i].title,
+            artist: &tracks[i].artist,
+            cover: tracks[i].cover.as_ref(),
+            current: sounding == Some(&songs[i]),
+            goal: Some(s.library.goal_songs.contains(&songs[i])),
+        };
+        let act = |app: &Self, i: usize, action| match action {
+            RowAction::Play => app.send(Cmd::Play(songs[i].clone())),
+            RowAction::ToggleGoal => app.send(Cmd::ToggleGoalSong(i)),
+            RowAction::Remove => app.send(Cmd::Remove(i)),
+        };
+        for entry in albums::arrange(tracks.iter().map(|t| &t.album)) {
+            match entry {
+                Entry::Song(i) => {
+                    if let Some(action) = widgets::song_row(ui, &row(i)) {
+                        act(self, i, action);
+                    }
+                }
+                Entry::Album { key, name, songs: inside } => {
+                    let rows: Vec<_> = inside.iter().map(|&i| row(i)).collect();
+                    let album = widgets::Album {
+                        name: &name,
+                        cover: inside.iter().find_map(|&i| tracks[i].cover.as_ref()),
+                        current: rows.iter().any(|r| r.current),
+                        open: self.open.contains(&key),
+                        playing: s.playing || s.goal_playing,
+                        // A mesma batida que mexe o medidor de boost.
+                        pulse: self.flame.level,
+                    };
+                    match widgets::album_box(ui, &key, &album, &rows) {
+                        Some(widgets::AlbumAction::Toggle) => {
+                            if !self.open.remove(&key) {
+                                self.open.insert(key);
+                            }
+                            ui.ctx().request_repaint();
+                        }
+                        Some(widgets::AlbumAction::Song(at, action)) => act(self, inside[at], action),
+                        None => {}
+                    }
+                }
+            }
+        }
     }
 
     fn goal(&mut self, ui: &mut Ui, s: &Snapshot) {

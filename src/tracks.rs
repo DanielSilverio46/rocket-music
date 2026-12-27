@@ -1,4 +1,4 @@
-//! Título, artista e capa das músicas da lista, lidos dos MP3 em segundo plano.
+//! Título, artista, álbum e capa das músicas da lista, lidos dos MP3 em segundo plano.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -13,7 +13,7 @@ use std::{
 use eframe::egui::{Color32, ColorImage, Context, TextureFilter, TextureHandle, TextureOptions};
 use id3::{Tag, TagLike, frame::PictureType};
 
-use crate::{card, library};
+use crate::{albums, card, library};
 
 /// A capa aparece em vários tamanhos; os mipmaps evitam serrilhado nos menores.
 pub const COVER: TextureOptions =
@@ -22,6 +22,7 @@ pub const COVER: TextureOptions =
 pub struct Track {
     pub title: String,
     pub artist: String,
+    pub album: albums::Tagged,
     pub cover: Option<TextureHandle>,
 }
 
@@ -31,6 +32,7 @@ impl Track {
         Self {
             title: library::title(path),
             artist: String::new(),
+            album: albums::Tagged::default(),
             cover: None,
         }
     }
@@ -44,6 +46,9 @@ impl Track {
             track.title = title.to_owned();
         }
         track.artist = tag.artist().unwrap_or_default().trim().to_owned();
+        track.album.name = tag.album().unwrap_or_default().trim().to_owned();
+        let group = tag.extended_texts().find(|t| t.description == "MusicBrainz Release Group Id");
+        track.album.group = group.map(|t| t.value.clone()).unwrap_or_default();
         let cover = tag
             .pictures()
             .find(|p| p.picture_type == PictureType::CoverFront)
