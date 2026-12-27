@@ -11,6 +11,7 @@ mod menu;
 mod metadata;
 mod overlay;
 mod player;
+mod shuffle;
 mod spectrum;
 mod theme;
 mod tracks;

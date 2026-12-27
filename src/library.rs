@@ -5,7 +5,7 @@ use std::{collections::HashMap, fs, fs::File, io, path::Path, path::PathBuf};
 use rodio::{Decoder, Source};
 use serde::{Deserialize, Serialize};
 
-use crate::{loudness::Loudness, wem::Wem};
+use crate::{loudness::Loudness, shuffle::History, wem::Wem};
 
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(default)]
@@ -18,6 +18,8 @@ pub struct Library {
     goal_song: Option<PathBuf>,
     pub player_name: String,
     pub shuffle: bool,
+    /// O que já tocou, para a ordem aleatória não repetir cedo.
+    pub history: History,
     pub volume: f32,
     /// Igualar o volume das músicas.
     pub normalize: bool,
@@ -35,6 +37,7 @@ impl Default for Library {
             goal_song: None,
             player_name: String::new(),
             shuffle: true,
+            history: History::default(),
             volume: 0.7,
             normalize: true,
             game_songs: true,

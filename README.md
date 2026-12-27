@@ -9,6 +9,7 @@ Projeto pessoal, sem vínculo com a Psyonix nem com a Epic Games.
 - **Sua biblioteca:** adicione arquivos MP3 pelo botão ou arrastando para a janela.
 - **Download pelo link:** na página **Baixar**, cole o link de um vídeo. O áudio é baixado em MP3 com o yt-dlp, recebe título, artista, álbum e capa do MusicBrainz e entra na lista. Quando a música não é identificada com segurança, o app pede o nome e a imagem.
 - **Músicas do Rocket League:** a lista mostra também as músicas do jogo, lidas direto da pasta dele, sem copiar nem converter. Elas não podem ser apagadas nem marcadas para o gol. Na ordem sequencial, tocam depois da sua última música; na aleatória, só entram se a sua lista estiver vazia, mas dá para escolher uma pelo clique. Para tirá-las, desligue a opção em **Ajustes**.
+- **Ordem aleatória:** cada música descansa depois de tocar. A metade da lista que tocou por último fica fora do sorteio e, entre as outras, quem espera há mais tempo tem mais chance. O histórico fica salvo, então fechar o app não faz as mesmas voltarem.
 - **Acompanha o jogo:** a música começa quando o Rocket League abre e pausa quando ele fecha.
 - **Música de gol:** marque uma ou mais músicas com a bolinha da lista. Quando o gol é seu, uma delas é sorteada, entra 3 segundos depois e sai no fim do replay.
 - **Pular pelo controle:** aperte o R3 nos menus ou, durante a partida, com o menu de pausa aberto. Durante a música de gol, o R3 pula só ela.

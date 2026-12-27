@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use rand::seq::{IndexedRandom, SliceRandom};
+use rand::seq::IndexedRandom;
 use rodio::{ChannelCount, DeviceSinkBuilder, Player, SampleRate, Source, source::UniformSourceIterator};
 
 use crate::{
@@ -17,6 +17,7 @@ use crate::{
     game_songs::{self, GameSong},
     library::{self, Library},
     loudness::{self, Loudness},
+    shuffle,
 };
 
 /// Quanto tempo antes do fim a música começa a baixar.
@@ -167,13 +168,15 @@ struct Engine {
     goal_length: Option<Duration>,
     music_beat: Arc<Beat>,
     goal_beat: Arc<Beat>,
-    /// Ordem de reprodução e posição atual nela.
+    /// As músicas que podem tocar, na ordem da lista, e a posição atual.
     order: Vec<PathBuf>,
     pos: usize,
     playing: bool,
     /// Quem mede o volume, e as músicas do jogo já pedidas.
     measure: mpsc::Sender<PathBuf>,
     asked: HashSet<PathBuf>,
+    /// O histórico mudou e precisa ser salvo.
+    heard: bool,
     /// A música de gol está no ar (ainda não começou a sair).
     goal_on: bool,
     /// Quando a música do último gol deve entrar.
@@ -218,6 +221,7 @@ impl Engine {
             playing: false,
             measure,
             asked: HashSet::new(),
+            heard: false,
             goal_on: false,
             goal_at: None,
             music_env: 1.0,
@@ -241,24 +245,18 @@ impl Engine {
         if !s.library.shuffle || self.order.is_empty() {
             self.order.extend(s.game_songs().iter().map(|song| song.path.clone()));
         }
-        if s.library.shuffle {
-            self.order.shuffle(&mut rand::rng());
-        }
         // Mantém a música atual como ponto de partida.
-        self.pos = match s.current.as_ref().and_then(|c| self.order.iter().position(|p| p == c)) {
-            Some(p) if s.library.shuffle => {
-                self.order.swap(0, p);
-                0
-            }
-            Some(p) => p,
-            None => 0,
-        };
+        let current = s.current.as_ref();
+        self.pos = self.order.iter().position(|p| Some(p) == current).unwrap_or(0);
     }
 
     /// Começa esta música. `false` se o arquivo não abre.
     fn start(&mut self, path: PathBuf, s: &mut Snapshot) -> bool {
         self.music.clear();
         s.current = None;
+        // As que não abrem também contam, para não serem sorteadas sempre.
+        s.library.history.played(&path);
+        self.heard = true;
         match append(&self.music, &path, self.rate) {
             Ok((length, beat)) => {
                 (self.music_length, self.music_beat) = (length, beat);
@@ -305,17 +303,9 @@ impl Engine {
             self.pos = p;
             self.start_current(s);
         } else {
-            // Uma do jogo na ordem aleatória: toca só ela e a ordem continua depois.
-            if self.on_order(s) {
-                self.pos = (self.pos + 1) % self.order.len();
-            }
+            // Uma do jogo na ordem aleatória: toca só ela, e o sorteio continua depois.
             self.start(path, s);
         }
-    }
-
-    /// A música atual é a da posição na ordem?
-    fn on_order(&self, s: &Snapshot) -> bool {
-        s.current.is_some() && s.current.as_ref() == self.order.get(self.pos)
     }
 
     fn next(&mut self, s: &mut Snapshot) {
@@ -325,18 +315,11 @@ impl Engine {
             self.playing = false;
             return;
         }
-        if self.on_order(s) {
-            self.pos += 1;
-            if self.pos >= self.order.len() {
-                self.pos = 0;
-                if s.library.shuffle {
-                    self.order.shuffle(&mut rand::rng());
-                    // Evita repetir a mesma música na virada.
-                    if self.order.len() > 1 && s.current.as_ref() == Some(&self.order[0]) {
-                        self.order.swap(0, 1);
-                    }
-                }
-            }
+        if s.library.shuffle {
+            let drawn = shuffle::draw(&self.order, &s.library.history, &mut rand::rng());
+            self.pos = drawn.unwrap_or(0);
+        } else if s.current.is_some() && s.current.as_ref() == self.order.get(self.pos) {
+            self.pos = (self.pos + 1) % self.order.len();
         }
         self.start_current(s);
     }
@@ -428,6 +411,7 @@ fn run(rx: mpsc::Receiver<Cmd>, shared: Shared, measure: mpsc::Sender<PathBuf>) 
                 let path = s.library.songs.remove(index);
                 s.library.goal_songs.retain(|p| *p != path);
                 s.library.loudness.remove(&path);
+                s.library.history.forget(&path);
                 // Apaga só a cópia do app; o arquivo original fica onde está.
                 if path.starts_with(library::data_dir()) {
                     let _ = std::fs::remove_file(&path);
@@ -591,6 +575,7 @@ fn run(rx: mpsc::Receiver<Cmd>, shared: Shared, measure: mpsc::Sender<PathBuf>) 
             (false, None) => (Duration::ZERO, None),
         };
         s.beat = if goal_on { &engine.goal_beat } else { &engine.music_beat }.clone();
+        save |= std::mem::take(&mut engine.heard);
         if save && let Err(e) = s.library.save() {
             s.error = format!("Não consegui salvar: {e}");
         }
@@ -770,11 +755,13 @@ mod tests {
         let (mut engine, mut s, songs, dir) = silent("aleatoria", true);
         let own = |path: &PathBuf| songs[..2].contains(path);
         assert!(played(&mut engine, &mut s, 9).iter().all(own));
-        // Escolhida à mão, toca uma e volta para a lista, na que viria depois.
-        let after = engine.order[(engine.pos + 1) % 2].clone();
+        // Escolhida à mão, toca uma e volta para a lista.
         engine.play(songs[3].clone(), &mut s);
         assert_eq!(s.current.as_ref(), Some(&songs[3]));
-        assert_eq!(played(&mut engine, &mut s, 1), [after]);
+        assert!(played(&mut engine, &mut s, 1).iter().all(own));
+        // Um arquivo que sumiu é pulado, sem prender o sorteio nele.
+        std::fs::remove_file(&songs[0]).unwrap();
+        assert!(played(&mut engine, &mut s, 6).iter().all(|p| *p == songs[1]));
         s.library.songs.clear();
         s.current = None;
         engine.rebuild_order(&s);
