@@ -30,7 +30,8 @@ const BUTTON_PITCH: f32 = 49.67;
 const BUTTON_FLAT: f32 = 20.0;
 const BUTTON_END: [f32; 2] = [36.0, 49.0];
 const BUTTON: [u8; 3] = [27, 73, 107];
-const BUTTON_SELECTED: [u8; 3] = [195, 240, 255];
+/// O botão aceso: branco-gelo, ou laranja como nas partidas online.
+const BUTTON_LIT: [[u8; 3]; 2] = [[195, 240, 255], [245, 115, 2]];
 const MIN_BUTTONS: usize = 3;
 
 /// Pedaço da janela a capturar (x, y, largura, altura).
@@ -146,7 +147,7 @@ pub fn is_paused(bgrx: &[u8], width: u16, height: u16) -> bool {
             let top = top + BUTTON_PITCH * i as f32;
             is_button(&seen, top, BUTTON) || {
                 selected += 1;
-                selected == 1 && is_button(&seen, top, BUTTON_SELECTED)
+                selected == 1 && BUTTON_LIT.iter().any(|&lit| is_button(&seen, top, lit))
             }
         })
     })
@@ -252,7 +253,7 @@ mod tests {
             let top = top + BUTTON_PITCH * i as f32;
             let light = selected == Some(i);
             let (color, ink) = if light {
-                (BUTTON_SELECTED, [0, 90, 150])
+                (BUTTON_LIT[0], [0, 90, 150])
             } else {
                 (BUTTON, [250; 3])
             };
@@ -314,11 +315,24 @@ mod tests {
     }
 
     #[test]
+    fn finds_the_pause_menu_with_an_orange_button() {
+        // Poucos botões e o laranja no meio: não sobram três azuis seguidos.
+        for (buttons, lit) in [(3, 2), (4, 1), (4, 2), (5, 2)] {
+            let mut screen = pause_menu(468.0, buttons, None, 180.0);
+            let top = 468.0 + BUTTON_PITCH * lit as f32;
+            fill(&mut screen, [780.0, 1141.0], [top, top + 39.0], BUTTON_LIT[1]);
+            assert_eq!(seen(screen), [(false, true); 3], "{buttons} {lit}");
+        }
+    }
+
+    #[test]
     fn rejects_other_plates_and_buttons() {
         // Placas sem texto, e uma tela toda da cor dos botões.
         assert_eq!(seen(main_menu([90; 3], None, 0.0)), [(false, false); 3]);
         assert_eq!(seen(screen(BUTTON)), [(false, false); 3]);
-        assert_eq!(seen(screen(BUTTON_SELECTED)), [(false, false); 3]);
+        for lit in BUTTON_LIT {
+            assert_eq!(seen(screen(lit)), [(false, false); 3]);
+        }
         // Uma janela com menos botões não é a pausa.
         assert_eq!(
             seen(pause_menu(468.0, 2, Some(0), 100.0)),

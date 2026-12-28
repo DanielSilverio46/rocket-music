@@ -1,12 +1,13 @@
 //! Toca as músicas numa thread própria, para continuar com a janela escondida.
 
 use std::{
+    io::Write,
     collections::HashSet,
     num::NonZero,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, mpsc},
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use rand::seq::IndexedRandom;
@@ -128,6 +129,24 @@ pub fn start() -> (mpsc::Sender<Cmd>, Shared) {
     let found = tx.clone();
     thread::spawn(move || found.send(Cmd::GameSongs(game_songs::find())));
     (tx, shared)
+}
+
+/// Se o R3 vale agora. Cada aperto fica em `r3.log`, para saber por que não pulou.
+fn note_r3(s: &Snapshot) -> bool {
+    let skips = s.game_running && (!s.in_match || s.paused);
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(library::data_dir().join("r3.log"));
+    if let Ok(mut file) = file {
+        let time = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+        let _ = writeln!(
+            file,
+            "{time} jogo={} partida={} pausa={} pulou={skips}",
+            s.game_running, s.in_match, s.paused
+        );
+    }
+    skips
 }
 
 /// Coloca a música no player e devolve a duração dela, se o arquivo disser, e a batida.
@@ -465,7 +484,8 @@ fn run(rx: mpsc::Receiver<Cmd>, shared: Shared, measure: mpsc::Sender<PathBuf>) 
                 engine.next(&mut s);
             }
             // Na partida, só com o menu de pausa aberto, como no jogo original.
-            Some(Cmd::R3) if s.game_running && (!s.in_match || s.paused) => {
+            Some(Cmd::R3) if !note_r3(&s) => {}
+            Some(Cmd::R3) => {
                 // Durante a música de gol, R3 pula só ela e o álbum volta.
                 if engine.goal_on {
                     engine.goal_on = false;
