@@ -3319,6 +3319,7 @@ dependencies = [
  "id3",
  "image",
  "ksni",
+ "miniz_oxide 0.9.1",
  "rand",
  "rfd",
  "rodio",

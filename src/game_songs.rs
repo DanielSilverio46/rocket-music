@@ -2,7 +2,11 @@
 
 use std::{collections::HashMap, fs, path::Path, path::PathBuf, time::Duration};
 
-use crate::{game, wem::Header};
+use crate::{
+    game,
+    game_art::{Art, Catalog},
+    wem::Header,
+};
 
 /// Mais curto que isto são efeitos, vinhetas e trechos de gol.
 const SHORTEST: Duration = Duration::from_secs(100);
@@ -12,6 +16,7 @@ pub struct GameSong {
     pub path: PathBuf,
     pub title: String,
     pub artist: String,
+    pub art: Art,
 }
 
 /// As músicas da primeira instalação que tiver alguma, por artista e título.
@@ -27,21 +32,27 @@ fn scan(dir: &Path) -> Vec<GameSong> {
     let files = fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path());
     // Os `.ewem` são criptografados e ficam de fora.
     let songs = files.filter(|p| p.extension().is_some_and(|e| e == "wem"));
-    choose(songs.filter_map(|path| {
+    let catalog = Catalog::read(dir);
+    let found = songs.filter_map(|path| {
         let header = Header::read(&path).ok()?;
         (header.length >= SHORTEST && !header.label.is_empty())
             .then_some((path, header.label, header.length))
-    }))
+    });
+    choose(found, &catalog)
 }
 
 /// O jogo repete músicas e guarda versões cortadas: fica uma de cada, a mais inteira.
-fn choose(found: impl Iterator<Item = (PathBuf, String, Duration)>) -> Vec<GameSong> {
+fn choose(
+    found: impl Iterator<Item = (PathBuf, String, Duration)>,
+    catalog: &Catalog,
+) -> Vec<GameSong> {
     let mut best: HashMap<String, ((bool, Duration, PathBuf), GameSong)> = HashMap::new();
     for (path, label, length) in found {
         let (artist, title) = names(&label);
         let whole = !label.to_lowercase().contains("_rled");
         let rank = (whole, length, path.clone());
-        let song = GameSong { path, title, artist };
+        let art = catalog.art(&label);
+        let song = GameSong { path, title, artist, art };
         let key = format!("{}\n{}", song.artist, song.title).replace(' ', "").to_lowercase();
         if best.get(&key).is_none_or(|(other, _)| rank > *other) {
             best.insert(key, (rank, song));
@@ -96,7 +107,7 @@ fn names(label: &str) -> (String, String) {
 }
 
 /// Separa as palavras: "WhatIsLove" vira "What Is Love".
-fn spaced(text: &str) -> String {
+pub(crate) fn spaced(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::new();
     for (i, &c) in chars.iter().enumerate() {
@@ -154,6 +165,7 @@ mod tests {
                 song("5", "07_Lacuna", 200),
             ]
             .into_iter(),
+            &Catalog::default(),
         );
         let paths: Vec<_> = songs.iter().map(|s| s.path.to_str().unwrap()).collect();
         assert_eq!(paths, ["3", "6", "1", "5"]);
@@ -183,7 +195,8 @@ mod tests {
             }
         });
         for song in &songs {
-            println!("{} | {}", song.artist, song.title);
+            let cover = song.art.cover.is_some() || song.art.album_cover.is_some();
+            println!("{} | {} | {} | capa: {cover}", song.artist, song.title, song.art.album);
         }
     }
 }

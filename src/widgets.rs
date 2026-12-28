@@ -634,8 +634,12 @@ fn note(painter: &Painter, c: Pos2, side: f32, color: Color32) {
 }
 
 /// Capa quadrada ou, com `slanted`, cortada no formato das placas.
-pub fn cover(painter: &Painter, rect: Rect, image: Option<&TextureHandle>, slanted: bool) {
-    let corners = if slanted {
+pub fn cover(painter: &Painter, mut rect: Rect, image: Option<&TextureHandle>, slanted: bool) {
+    // A imagem aparece inteira: a inclinação cortaria os cantos e o texto das capas.
+    if slanted && image.is_some() {
+        rect = Rect::from_center_size(rect.center(), Vec2::splat(rect.width().min(rect.height())));
+    }
+    let corners = if slanted && image.is_none() {
         slab(rect)
     } else {
         vec![rect.left_top(), rect.right_top(), rect.right_bottom(), rect.left_bottom()]

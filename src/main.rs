@@ -4,6 +4,7 @@ mod card;
 mod download;
 mod engine;
 mod game;
+mod game_art;
 mod game_songs;
 mod lettering;
 mod library;

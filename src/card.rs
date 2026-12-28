@@ -10,7 +10,7 @@ use tiny_skia::{
     PixmapPaint, Point, Rect, SpreadMode, Stroke, Transform,
 };
 
-use crate::library;
+use crate::{game_art, library};
 
 pub const WIDTH: f32 = 592.0;
 pub const HEIGHT: f32 = 84.0;
@@ -41,13 +41,24 @@ pub fn read_info(path: &Path) -> Info {
 
 /// A capa como aparece no cartão: quadrada, cortada pelo centro.
 pub fn square_cover(data: &[u8]) -> Option<image::RgbaImage> {
-    let image = image::load_from_memory(data).ok()?;
-    let filter = image::imageops::FilterType::Lanczos3;
-    Some(image.resize_to_fill(160, 160, filter).to_rgba8())
+    Some(square(image::load_from_memory(data).ok()?))
 }
 
 fn decode(data: &[u8]) -> Option<Pixmap> {
-    let image = square_cover(data)?;
+    pixmap(&square_cover(data)?)
+}
+
+/// A capa de um pacote do jogo.
+pub fn game_cover(path: &Path) -> Option<Pixmap> {
+    pixmap(&square(game_art::cover(path)?.into()))
+}
+
+pub fn square(image: image::DynamicImage) -> image::RgbaImage {
+    let filter = image::imageops::FilterType::Lanczos3;
+    image.resize_to_fill(160, 160, filter).to_rgba8()
+}
+
+fn pixmap(image: &image::RgbaImage) -> Option<Pixmap> {
     let mut pixmap = Pixmap::new(160, 160)?;
     for (target, source) in pixmap.pixels_mut().iter_mut().zip(image.pixels()) {
         let [r, g, b, a] = source.0;

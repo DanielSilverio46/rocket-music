@@ -13,7 +13,7 @@ use std::{
 use eframe::egui::{Color32, ColorImage, Context, TextureFilter, TextureHandle, TextureOptions};
 use id3::{Tag, TagLike, frame::PictureType};
 
-use crate::{albums, card, library};
+use crate::{albums, card, game_art, library};
 
 /// A capa aparece em vários tamanhos; os mipmaps evitam serrilhado nos menores.
 pub const COVER: TextureOptions =
@@ -39,6 +39,10 @@ impl Track {
 
     fn read(ctx: &Context, path: &Path) -> Self {
         let mut track = Self::unnamed(path);
+        if game_art::is_package(path) {
+            track.cover = game_art::cover(path).map(|i| texture(ctx, path, card::square(i.into())));
+            return track;
+        }
         let Ok(tag) = Tag::read_from_path(path) else {
             return track;
         };
@@ -54,17 +58,19 @@ impl Track {
             .find(|p| p.picture_type == PictureType::CoverFront)
             .or_else(|| tag.pictures().next())
             .and_then(|p| card::square_cover(&p.data));
-        track.cover = cover.map(|image| {
-            let size = [image.width() as usize, image.height() as usize];
-            let pixels = image.pixels().map(|p| {
-                let [r, g, b, a] = p.0;
-                Color32::from_rgba_unmultiplied(r, g, b, a)
-            });
-            let image = ColorImage::new(size, pixels.collect());
-            ctx.load_texture(path.to_string_lossy(), image, COVER)
-        });
+        track.cover = cover.map(|image| texture(ctx, path, image));
         track
     }
+}
+
+fn texture(ctx: &Context, path: &Path, image: image::RgbaImage) -> TextureHandle {
+    let size = [image.width() as usize, image.height() as usize];
+    let pixels = image.pixels().map(|p| {
+        let [r, g, b, a] = p.0;
+        Color32::from_rgba_unmultiplied(r, g, b, a)
+    });
+    let image = ColorImage::new(size, pixels.collect());
+    ctx.load_texture(path.to_string_lossy(), image, COVER)
 }
 
 pub struct Tracks {
@@ -104,10 +110,12 @@ impl Tracks {
 
     /// Esquece o que saiu da lista: outra música pode voltar com o mesmo arquivo.
     pub fn keep(&mut self, songs: &[PathBuf]) {
-        if self.asked.iter().all(|path| songs.contains(path)) {
+        // As capas do jogo não estão na lista e ficam.
+        let stays = |path: &PathBuf| songs.contains(path) || game_art::is_package(path);
+        if self.asked.iter().all(stays) {
             return;
         }
-        self.asked.retain(|path| songs.contains(path));
-        self.loaded.lock().unwrap().retain(|path, _| songs.contains(path));
+        self.asked.retain(stays);
+        self.loaded.lock().unwrap().retain(|path, _| stays(path));
     }
 }

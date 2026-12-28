@@ -728,6 +728,7 @@ mod tests {
             path: path.clone(),
             title: String::new(),
             artist: String::new(),
+            art: Default::default(),
         });
         let mut s = Snapshot { found: Arc::new(game.collect()), ..Default::default() };
         s.library.songs = songs[..2].to_vec();

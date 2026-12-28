@@ -327,12 +327,15 @@ impl App {
     /// Os dados das músicas do jogo já vêm com elas; os outros são lidos do arquivo.
     fn track(&mut self, s: &Snapshot, path: &Path) -> Arc<Track> {
         match s.game_song(path) {
-            Some(song) => Arc::new(Track {
-                title: song.title.clone(),
-                artist: song.artist.clone(),
-                album: albums::Tagged::default(),
-                cover: None,
-            }),
+            Some(song) => {
+                let image = song.art.cover.as_ref().or(song.art.album_cover.as_ref());
+                Arc::new(Track {
+                    title: song.title.clone(),
+                    artist: song.artist.clone(),
+                    album: albums::Tagged { name: song.art.album.clone(), group: String::new() },
+                    cover: image.and_then(|p| self.tracks.get(p).cover.clone()),
+                })
+            }
             None => self.tracks.get(path),
         }
     }
@@ -395,18 +398,7 @@ impl App {
                         ui.add_space(10.0);
                     }
                     widgets::heading(ui, "DO ROCKET LEAGUE");
-                    for song in s.game_songs() {
-                        let row = widgets::Row {
-                            title: &song.title,
-                            artist: &song.artist,
-                            cover: None,
-                            current: sounding.as_ref() == Some(&song.path),
-                            goal: None,
-                        };
-                        if widgets::song_row(ui, &row).is_some() {
-                            self.send(Cmd::Play(song.path.clone()));
-                        }
-                    }
+                    self.rocket_league_songs(ui, s, sounding.as_deref());
                 })
             })
             .inner;
@@ -456,6 +448,54 @@ impl App {
                             ui.ctx().request_repaint();
                         }
                         Some(widgets::AlbumAction::Song(at, action)) => act(self, inside[at], action),
+                        None => {}
+                    }
+                }
+            }
+        }
+    }
+
+    /// As músicas do jogo, nas caixas dos álbuns que o próprio jogo informa.
+    fn rocket_league_songs(&mut self, ui: &mut Ui, s: &Snapshot, sounding: Option<&Path>) {
+        let songs = s.game_songs();
+        let tracks: Vec<_> = songs.iter().map(|song| self.track(s, &song.path)).collect();
+        let row = |i: usize| widgets::Row {
+            title: &tracks[i].title,
+            artist: &tracks[i].artist,
+            cover: tracks[i].cover.as_ref(),
+            current: sounding == Some(&songs[i].path),
+            goal: None,
+        };
+        let play = |app: &Self, i: usize| app.send(Cmd::Play(songs[i].path.clone()));
+        for entry in albums::arrange(tracks.iter().map(|t| &t.album)) {
+            match entry {
+                Entry::Song(i) => {
+                    if widgets::song_row(ui, &row(i)).is_some() {
+                        play(self, i);
+                    }
+                }
+                Entry::Album { key, name, songs: inside } => {
+                    // Um álbum seu com o mesmo nome abre e fecha à parte.
+                    let key = format!("jogo:{key}");
+                    let rows: Vec<_> = inside.iter().map(|&i| row(i)).collect();
+                    let own = inside.iter().find_map(|&i| songs[i].art.album_cover.as_ref());
+                    let own = own.and_then(|p| self.tracks.get(p).cover.clone());
+                    let album = widgets::Album {
+                        name: &name,
+                        cover: own.as_ref().or_else(|| rows.iter().find_map(|r| r.cover)),
+                        current: rows.iter().any(|r| r.current),
+                        open: self.open.contains(&key),
+                        playing: s.playing || s.goal_playing,
+                        pulse: self.flame.level,
+                    };
+                    match widgets::album_box(ui, &key, &album, &rows) {
+                        Some(widgets::AlbumAction::Toggle) => {
+                            if !self.open.remove(&key) {
+                                self.open.insert(key);
+                            }
+                            ui.ctx().request_repaint();
+                        }
+                        Some(widgets::AlbumAction::Song(at, _)) => play(self, inside[at]),
                         None => {}
                     }
                 }

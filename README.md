@@ -9,7 +9,7 @@ Projeto pessoal, sem vínculo com a Psyonix nem com a Epic Games.
 - **Sua biblioteca:** adicione arquivos MP3 pelo botão ou arrastando para a janela.
 - **Álbuns:** duas ou mais músicas do mesmo álbum são agrupadas sozinhas numa caixa no alto da lista, que abre e fecha com um clique e pulsa com a batida quando a música que toca é dela.
 - **Download pelo link:** na página **Baixar**, cole o link de um vídeo. O áudio é baixado em MP3 com o yt-dlp, recebe título, artista, álbum e capa do MusicBrainz e entra na lista. Quando a música não é identificada com segurança, o app pede o nome e a imagem.
-- **Músicas do Rocket League:** a lista mostra também as músicas do jogo, lidas direto da pasta dele, sem copiar nem converter. Elas não podem ser apagadas nem marcadas para o gol. Na ordem sequencial, tocam depois da sua última música; na aleatória, só entram se a sua lista estiver vazia, mas dá para escolher uma pelo clique. Para tirá-las, desligue a opção em **Ajustes**.
+- **Músicas do Rocket League:** a lista mostra também as músicas do jogo, lidas direto da pasta dele, sem copiar nem converter. Os álbuns e as capas vêm do próprio jogo. Elas não podem ser apagadas nem marcadas para o gol. Na ordem sequencial, tocam depois da sua última música; na aleatória, só entram se a sua lista estiver vazia, mas dá para escolher uma pelo clique. Para tirá-las, desligue a opção em **Ajustes**.
 - **Ordem aleatória:** cada música descansa depois de tocar. A metade da lista que tocou por último fica fora do sorteio e, entre as outras, quem espera há mais tempo tem mais chance. O histórico fica salvo, então fechar o app não faz as mesmas voltarem.
 - **Acompanha o jogo:** a música começa quando o Rocket League abre e pausa quando ele fecha.
 - **Música de gol:** marque uma ou mais músicas com a bolinha da lista. Quando o gol é seu, uma delas é sorteada, entra 3 segundos depois e sai no fim do replay.
@@ -30,6 +30,7 @@ Projeto pessoal, sem vínculo com a Psyonix nem com a Epic Games.
 | Menu principal ou de pausa | Formato, espaçamento e cores das placas e dos botões na imagem do jogo, sem ler as palavras |
 | Dados e capa das músicas baixadas | MusicBrainz e Cover Art Archive, a partir do título, do canal e da duração do vídeo |
 | Músicas do jogo | Arquivos `.wem` de `TAGame/CookedPCConsole`, na instalação do Heroic ou na pasta padrão da Steam |
+| Álbuns e capas do jogo | `TAGame.upk` e os pacotes `Anthem_*` da mesma pasta, só os blocos comprimidos, sem ler o cabeçalho criptografado |
 | Seu nome no jogo | Registro do jogo, Heroic ou launcher da Epic (ou o campo da página **Gol**) |
 
 O app não altera os arquivos executáveis nem a memória do jogo. A única mudança que ele faz é na configuração da Stats API: em instalações pelo Heroic, se ela estiver desligada (`PacketSendRate=0`), o valor passa para `30` e uma cópia `.ini.bak` é guardada. Em outras instalações, faça esse ajuste à mão no arquivo `TAGame/Config/DefaultStatsAPI.ini`, na pasta do jogo.
@@ -55,6 +56,7 @@ Limitações:
 
 - O reconhecimento dos menus não depende do idioma do jogo, mas usa medidas de telas em 16:9. Se uma atualização mudar o desenho dos menus, o cartão deixa de aparecer e o R3 não pula faixas durante a partida.
 - Só entram as músicas do jogo com mais de 1min40 e em arquivos abertos. As criptografadas (`.ewem`) ficam de fora. Os títulos vêm de nomes internos dos arquivos e podem sair imperfeitos.
+- Nem toda música do jogo tem álbum ou capa: o app descobre os álbuns pelos dados do jogo, e usa duas listas no código (`src/game_art.rs`): uma melhora os nomes estranhos e outra cobre os álbuns que não descobre. As que ficam fora dos dois aparecem soltas. Uma atualização do jogo pode mudar o formato dos pacotes.
 - O ícone da bandeja precisa de suporte a StatusNotifier. No GNOME, isso exige a extensão AppIndicator.
 - Para o R3 funcionar, o seu usuário precisa ter permissão de leitura do controle em `/dev/input`.
 
