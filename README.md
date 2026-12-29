@@ -10,9 +10,9 @@ Projeto pessoal, sem vínculo com a Psyonix nem com a Epic Games.
 
 ## Veja a batida
 
-O programa se mexe junto com a música: a caixa do álbum pulsa e o fogo do medidor cresce a cada batida grave, enquanto as barras do fundo sobem e descem com o som. Clique na imagem para ver o vídeo (22 segundos, com som):
+O programa se mexe junto com a música: a caixa do álbum pulsa e o fogo do medidor cresce a cada batida grave, enquanto as barras do fundo sobem e descem com o som. O vídeo abaixo tem 22 segundos. Aperte o play e ligue o som no próprio player:
 
-[![Assistir ao vídeo da batida](docs/video-capa.png)](docs/batida.mp4)
+https://github.com/user-attachments/assets/26eb8c42-430f-459f-adbb-f284ee797e34
 
 <sub>Música do vídeo: "Ghost Fight", de Toby Fox, da trilha sonora de UNDERTALE.</sub>
 
